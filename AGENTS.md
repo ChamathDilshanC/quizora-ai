@@ -20,7 +20,7 @@ These instructions do not override higher-priority tool safety rules, the curren
 **Quizora AI** turns user-uploaded documents (PDF, DOCX, notes) into multiple-choice quizzes using Retrieval-Augmented Generation (RAG), scores answers on the server, and explains every answer with a citation to the source passage.
 
 - Project type: full-stack web application with AI/RAG pipeline and infrastructure as code.
-- Lifecycle stage: **greenfield** — documentation and governance only; no application code yet.
+- Lifecycle stage: **early implementation** — backend and infrastructure code exist; no frontend code; nothing deployed.
 - Documentation language: English.
 
 ## 2. Repository structure and ownership
@@ -32,7 +32,7 @@ This project is a **parent repository with Git submodules** (see [ADR-0001](docs
 | `/` | [`quizora-ai`](https://github.com/ChamathDilshanC/quizora-ai) | Governance, product and architecture docs, submodule pointers | ChamathDilshanC |
 | `frontend/` | [`quizora-frontend`](https://github.com/ChamathDilshanC/quizora-frontend) | Next.js web app (Vercel) | ChamathDilshanC |
 | `backend/` | [`quizora-backend`](https://github.com/ChamathDilshanC/quizora-backend) | Spring Boot API + worker (AWS) | ChamathDilshanC |
-| `infra/` | [`quizora-infra`](https://github.com/ChamathDilshanC/quizora-infra) | Terraform (AWS, Vercel, Upstash) | ChamathDilshanC |
+| `infra/` | [`quizora-infra`](https://github.com/ChamathDilshanC/quizora-infra) | Terraform (AWS) | ChamathDilshanC |
 | `docs/` | `quizora-ai` | Project-wide documentation | ChamathDilshanC |
 
 Clone with submodules:
@@ -97,7 +97,7 @@ governance_version: "3.2"
 project:
   name: Quizora AI
   type: full-stack web application (Next.js frontend, Spring Boot backend, RAG/LLM pipeline, Terraform IaC)
-  lifecycle_stage: greenfield (documentation and governance only)
+  lifecycle_stage: early implementation (backend and infrastructure; no frontend; not deployed)
   primary_users: learners who study from their own documents
   documentation_language: English
 

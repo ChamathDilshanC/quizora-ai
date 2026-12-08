@@ -6,7 +6,7 @@
 | Created | 2026-12-09 |
 | Last Modified | 2026-12-09 |
 
-This folder holds project-wide documentation for Quizora AI. The project is at the design stage: most content describes **Proposed** behaviour, and labels show what is implemented and what is not.
+This folder holds project-wide documentation for Quizora AI. The backend, database and infrastructure code are implemented; the frontend is not started and nothing is deployed. Labels show what is implemented, verified or only proposed.
 
 ## Status legend
 
@@ -56,8 +56,12 @@ This folder holds project-wide documentation for Quizora AI. The project is at t
 | ADR | Title | Status |
 |---|---|---|
 | [ADR-0001](ADR/0001-git-submodule-repository-structure.md) | Parent repository with Git submodules | Accepted |
-| [ADR-0002](ADR/0002-postgresql-pgvector-single-store.md) | PostgreSQL + pgvector as the single data and vector store | Proposed |
-| [ADR-0003](ADR/0003-sqs-async-processing.md) | AWS SQS for asynchronous ingest and MCQ generation | Proposed |
+| [ADR-0002](ADR/0002-postgresql-pgvector-single-store.md) | PostgreSQL + pgvector as the single data and vector store | Accepted |
+| [ADR-0003](ADR/0003-sqs-async-processing.md) | AWS SQS for asynchronous ingest and MCQ generation | Accepted |
+| [ADR-0004](ADR/0004-bedrock-claude-and-titan.md) | Claude and Titan on Amazon Bedrock, without Spring AI | Accepted |
+| [ADR-0005](ADR/0005-cognito-authentication.md) | Amazon Cognito for authentication | Accepted |
+| [ADR-0006](ADR/0006-jdbc-exact-vector-search.md) | JDBC persistence and exact vector search | Accepted |
+| [ADR-0007](ADR/0007-deployment-topology.md) | Single server for dev, Fargate and RDS for prod | Accepted |
 
 ## Module documentation (submodules)
 
@@ -73,4 +77,4 @@ In a local clone with submodules initialized, the same files are at `frontend/`,
 
 - **Brand Book** — not requested; created only on explicit request (see [../AGENTS.md](../AGENTS.md)).
 - **CHANGELOG.md** — added once there are user-visible releases.
-- **API_SPEC.md, DATABASE_SCHEMA.md, SECURITY.md, DEPLOYMENT.md** — covered by [ARCHITECTURE.md](ARCHITECTURE.md) for now; split out when implementation makes them large enough.
+- **API_SPEC.md, DATABASE_SCHEMA.md, SECURITY.md, DEPLOYMENT.md** — not needed: the API schema is generated in the backend (`docs/openapi.json`), the schema lives in its migrations, deployment steps are in the infra README, and [ARCHITECTURE.md](ARCHITECTURE.md) covers the rest.

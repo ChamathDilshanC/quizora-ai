@@ -4,15 +4,13 @@ Turn your study documents into quizzes. Quizora AI reads the PDFs, Word files, a
 
 | Field | Value |
 |---|---|
-| Status | **Greenfield** — documentation and governance only, no application code yet |
+| Status | **Backend and infrastructure implemented**; frontend not started; nothing deployed |
 | Maintainer | [@ChamathDilshanC](https://github.com/ChamathDilshanC) |
 | Repository model | Parent repository with Git submodules |
 
 ## Implemented capabilities
 
-None yet. The repositories currently contain documentation, architecture, and engineering governance.
-
-## Planned capabilities
+Available through the REST API (no web interface yet):
 
 - Upload documents and index them in a vector database.
 - Generate an MCQ quiz from a whole document or a chosen topic, with selectable question count and difficulty.
@@ -20,24 +18,27 @@ None yet. The repositories currently contain documentation, architecture, and en
 - See an explanation and the original source passage for each question.
 - Review the history of previous attempts and scores.
 
+Question generation has been tested with a placeholder model only; quality with the real model has not been evaluated.
+
 Details and acceptance criteria: [docs/PRD.md](docs/PRD.md).
 
-## Technology stack (Proposed)
+## Technology stack
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui — hosted on Vercel |
-| Backend | Java 21, Spring Boot 3, Spring Security, Spring AI — hosted on AWS |
-| Data | PostgreSQL + pgvector, AWS S3, Upstash Redis |
+| Frontend (planned) | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui — hosted on Vercel |
+| Backend | Java 21, Spring Boot 4.1, Spring Security, Flyway, Maven |
+| Data | PostgreSQL + pgvector, AWS S3, Redis |
 | Jobs | AWS SQS |
-| AI | Claude (Anthropic API / Bedrock) or OpenAI for MCQs; OpenAI or Bedrock Titan embeddings |
-| Infrastructure | Terraform, GitHub Actions |
+| AI | Claude Haiku 5.5 and Titan Text Embeddings V2 on Amazon Bedrock |
+| Authentication | Amazon Cognito |
+| Infrastructure | Terraform on AWS, GitHub Actions |
 
 ## Architecture overview
 
 ```mermaid
 flowchart LR
-    browser(["Browser"]) --> fe["Next.js frontend<br/>(Vercel)"]
+    browser(["Browser"]) --> fe["Next.js frontend<br/>(planned)"]
     fe -->|"REST + JWT"| api["Spring Boot API<br/>(AWS)"]
     browser -->|"presigned upload"| s3[("S3")]
     api --> pg[("PostgreSQL + pgvector")]
@@ -89,15 +90,25 @@ git submodule update --init --recursive
 
 ### Development, testing, and build
 
-No application code exists yet, so there are no install, run, test, or build commands. Each submodule README will document them when its project is scaffolded.
+Run the backend locally without an AWS account (Docker and JDK 21 needed):
+
+```bash
+cd backend
+docker compose up -d
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local   # Windows: mvnw.cmd
+python local/smoke_test.py                                # in a second terminal
+./mvnw verify                                             # all checks
+```
+
+Details: [backend README](https://github.com/ChamathDilshanC/quizora-backend#readme). Terraform checks and the first deployment: [infra README](https://github.com/ChamathDilshanC/quizora-infra#readme).
 
 ### Environment configuration
 
-Planned environment variables are listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Configuration and Environment Management). Each submodule will ship an `.env.example` with safe placeholders. Never commit real credentials.
+Backend variables are listed in its `.env.example`; Terraform inputs in `terraform.tfvars.example`. Never commit real credentials.
 
 ### Deployment
 
-Not deployed. The proposed free-tier and production topologies are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Deployment Topology).
+Not deployed. The `dev` and `prod` topologies are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (Deployment Topology). Applying the infrastructure creates billable AWS resources.
 
 ## Documentation
 

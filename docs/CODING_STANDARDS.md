@@ -6,7 +6,7 @@
 | Author | ChamathDilshanC |
 | Created | 2026-12-09 |
 | Last Modified | 2026-12-09 |
-| Status | **Proposed** — applies from the first line of code; tooling not configured yet |
+| Status | Enforced in the backend (compiler warnings, palantir-java-format) and infra (`terraform fmt`, TFLint); frontend rules not yet in force |
 
 Canonical policy: [AGENTS.md](../AGENTS.md). This document gives the language-specific details. Formatter and linter configurations, once added, override style preferences written here.
 

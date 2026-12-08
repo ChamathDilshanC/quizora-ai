@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Status | **Proposed** |
+| Status | **Accepted** |
 | Date | 2026-12-09 |
 | Deciders | ChamathDilshanC |
-| Implementation | Not implemented |
+| Implementation | Implemented in `quizora-backend` and `quizora-infra` (infrastructure not applied) |
 
 ## Context
 
@@ -13,7 +13,7 @@ Text extraction, embedding, and LLM-based question generation can each take tens
 
 ## Decision
 
-The API enqueues jobs on AWS SQS (`ingest-jobs`, `generate-jobs`), each with a dead-letter queue after 3 receives. A worker (same Spring Boot artifact, `worker` profile) consumes them. Messages carry only entity IDs. Jobs are idempotent. Progress is written to Redis; durable status lives in PostgreSQL.
+The API enqueues jobs on AWS SQS (`ingest-jobs`, `generate-jobs`), each with a dead-letter queue after 3 receives. A worker (the same Spring Boot artifact with `WORKER_ENABLED=true`) consumes them. Messages carry only entity IDs. Jobs are idempotent. Progress is written to Redis; durable status lives in PostgreSQL.
 
 ## Alternatives considered
 
