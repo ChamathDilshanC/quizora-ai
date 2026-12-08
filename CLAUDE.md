@@ -26,4 +26,4 @@ git submodule update --init --recursive
 git submodule status
 ```
 
-Application build, test, and run commands do not exist yet; each submodule README will list them once its project is scaffolded.
+Backend and infrastructure commands are listed in `backend/CLAUDE.md` and `infra/CLAUDE.md`. The frontend has none yet.

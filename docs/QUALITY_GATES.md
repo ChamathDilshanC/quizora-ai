@@ -6,7 +6,7 @@
 | Author | ChamathDilshanC |
 | Created | 2026-12-09 |
 | Last Modified | 2026-12-09 |
-| Status | No automated checks implemented; all gates below are **Proposed** |
+| Status | Backend and infrastructure gates **implemented** in CI; frontend gates **Proposed** |
 
 This document lists the checks that must pass before a pull request is merged. It distinguishes what exists today from what is planned. Never report a planned check as passed.
 
@@ -14,16 +14,18 @@ This document lists the checks that must pass before a pull request is merged. I
 
 ## 1. Current state (implemented)
 
-| Repository | CI workflows | Automated checks |
+| Repository | CI | Blocking checks |
 |---|---|---|
-| `quizora-ai` | None | None |
-| `quizora-frontend` | None | None |
-| `quizora-backend` | None | None |
-| `quizora-infra` | None | None |
+| `quizora-ai` | None | Manual checks below |
+| `quizora-frontend` | None | None (no code) |
+| `quizora-backend` | `.github/workflows/ci.yml` | `mvnw verify` (compiler warnings as errors, format check, unit and Testcontainers integration tests), image build, Trivy (HIGH/CRITICAL with a fix), gitleaks |
+| `quizora-infra` | `.github/workflows/ci.yml` | `terraform fmt -check`, `validate`, TFLint, Checkov, ShellCheck, gitleaks |
 
-Until CI exists, contributors run the manual checks in Section 2 and report the results in the PR.
+`terraform plan` is not run in CI (no AWS credentials there); run it locally and summarize it in the pull request. A GitGuardian check also reports on pull requests.
 
-## 2. Manual checks available now
+The answer-secrecy contract test is part of the backend integration tests and must stay.
+
+## 2. Manual checks
 
 | Check | Command / method | Applies to |
 |---|---|---|
@@ -33,8 +35,9 @@ Until CI exists, contributors run the manual checks in Section 2 and report the 
 | Mermaid diagrams render | GitHub preview of the changed Markdown | Documentation changes |
 | No secrets in diff | Manual review of the staged diff | All repositories |
 | Author identity | `git log -1 --format='%an <%ae>'` | All commits |
+| End-to-end smoke test | `python local/smoke_test.py` | Backend behaviour changes |
 
-## 3. Proposed automated gates
+## 3. Proposed gates
 
 ### Frontend (`quizora-frontend`)
 
@@ -49,36 +52,9 @@ Until CI exists, contributors run the manual checks in Section 2 and report the 
 | Accessibility | axe-core in Playwright | Yes for new pages |
 | Performance | Lighthouse CI | Advisory |
 
-### Backend (`quizora-backend`)
+### Not yet in place anywhere
 
-| Gate | Tool | Blocking |
-|---|---|---|
-| Format | Spotless (formatter TBD) | Yes |
-| Static analysis | Compiler warnings, SpotBugs or PMD (TBD) | Yes |
-| Unit tests | JUnit 5 + AssertJ | Yes |
-| Integration tests | Testcontainers (PostgreSQL + pgvector, LocalStack) | Yes |
-| Answer-secrecy contract test | MockMvc/WebTestClient: no `correctIndex`/explanation before submission | Yes |
-| Build + container image | Maven/Gradle build, Docker build | Yes |
-| Dockerfile lint | Hadolint | Advisory |
-| Container scan | Trivy | Yes for HIGH/CRITICAL |
-
-### Infrastructure (`quizora-infra`)
-
-| Gate | Tool | Blocking |
-|---|---|---|
-| Format | `terraform fmt -check` | Yes |
-| Validate | `terraform validate` | Yes |
-| Plan | `terraform plan` per changed environment, summary in PR | Yes |
-| Lint | TFLint | Advisory at first |
-| Security policy | Checkov | Advisory at first |
-
-### All repositories
-
-| Gate | Tool | Blocking |
-|---|---|---|
-| Secret scanning | Gitleaks | Yes |
-| Dependency vulnerabilities | OSV-Scanner or Dependabot alerts | Yes for HIGH/CRITICAL |
-| Markdown lint | markdownlint | Advisory |
+Coverage measurement, question-quality evaluation, load testing, Dockerfile lint, Markdown lint.
 
 ## 4. Thresholds (Proposed)
 

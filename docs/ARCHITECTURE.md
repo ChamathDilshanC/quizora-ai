@@ -7,17 +7,15 @@
 | Created | 2026-12-09 |
 | Last Modified | 2026-12-09 |
 | Governance | Project Engineering Governance V3.2 ([AGENTS.md](../AGENTS.md)) |
-| Lifecycle stage | Greenfield — design only, no application code yet |
+| Lifecycle stage | Backend, database and infrastructure code implemented; frontend not started; nothing deployed |
 
 ---
 
 ## 1. Purpose and Status Legend
 
-This document describes the target technical architecture of **Quizora AI**: a web system that turns user-uploaded study material (PDF, DOCX, notes) into multiple-choice quizzes with Retrieval-Augmented Generation (RAG), scores answers on the server, and explains every answer with a citation to the source document.
+**Quizora AI** turns user-uploaded study material (PDF, DOCX, notes) into multiple-choice quizzes with Retrieval-Augmented Generation (RAG), scores answers on the server, and explains every answer with the source passage.
 
-The repositories have no application code, infrastructure code, or CI configuration yet. **Everything in this document is Proposed** unless marked otherwise. Update the status labels as parts are built and checked.
-
-Related documents: [PRD.md](PRD.md) (requirements), [AI_SYSTEM.md](AI_SYSTEM.md) (RAG and LLM details), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) (UI), [ADR/](ADR/) (decisions).
+Related documents: [PRD.md](PRD.md) (requirements), [AI_SYSTEM.md](AI_SYSTEM.md) (RAG and models), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) (UI), [ADR/](ADR/) (decisions).
 
 | Label | Meaning |
 |---|---|
@@ -25,54 +23,49 @@ Related documents: [PRD.md](PRD.md) (requirements), [AI_SYSTEM.md](AI_SYSTEM.md)
 | **Verified** | Confirmed through an actual executed check. |
 | **Proposed** | Recommended design, not implemented yet. |
 | **Assumption** | Reasonable but unconfirmed. |
-| **Open Question** | Needs a decision before or during implementation. |
+| **Open Question** | Needs a decision. |
 
-Current evidence baseline (2026-12-09):
+Evidence baseline (2026-12-09):
 
 | Area | Status |
 |---|---|
-| Parent repository `quizora-ai` | Implemented — documentation and governance only |
-| Frontend submodule `frontend/` (`quizora-frontend`) | Implemented as a repository — README and agent guides only, no code |
-| Backend submodule `backend/` (`quizora-backend`) | Implemented as a repository — README and agent guides only, no code |
-| Infrastructure submodule `infra/` (`quizora-infra`) | Implemented as a repository — README and agent guides only, no Terraform |
-| CI/CD (`.github/workflows/`) | Not present in any repository |
+| Backend API and worker, database schema | Implemented. Verified locally and in CI with real PostgreSQL + pgvector and Redis, and with emulators for SQS, S3 and sign-in |
+| Calls to Amazon Bedrock (Claude, Titan) | Implemented. **Not verified** against the real service; tests use a local stand-in |
+| Terraform (`dev`, `prod`, `bootstrap`) | Implemented. Verified with `validate`, a read-only `plan`, TFLint and Checkov. **Never applied** |
+| CI | Implemented in `quizora-backend` and `quizora-infra` |
+| Deployment workflow | Implemented, never run |
+| Frontend | Proposed — repository holds documentation only |
 
 ---
 
 ## 2. System Context
 
-Quizora AI has one kind of end user: a learner who uploads documents and takes quizzes generated from them. The browser talks only to the Quizora backend API. The backend is the single gateway to storage, queues, cache, and AI providers, which keeps secrets and correct answers on the server.
+One kind of end user: a learner who uploads documents and takes quizzes. The browser talks only to the Quizora API, except for sign-in and the direct file upload.
 
 ```mermaid
 flowchart LR
     learner(["Learner<br/>(web browser)"])
-    idp["Identity provider<br/>(Auth.js / Clerk / Cognito)"]
-    fe["Quizora Frontend<br/>Next.js on Vercel"]
+    idp["Amazon Cognito<br/>sign-in, tokens"]
+    fe["Quizora Frontend<br/>Next.js on Vercel (Proposed)"]
     be["Quizora Backend<br/>Spring Boot on AWS"]
-    llm["LLM provider<br/>(Claude via Anthropic API / Bedrock, or OpenAI)"]
-    emb["Embedding provider<br/>(OpenAI / Bedrock Titan)"]
+    ai["Amazon Bedrock<br/>Claude Haiku 5.5 + Titan Embeddings V2"]
 
     learner -->|HTTPS| fe
     learner -->|sign-in| idp
-    fe -->|"REST + JWT"| be
-    learner -->|"direct file upload<br/>(presigned URL)"| s3[("AWS S3")]
+    fe -->|"REST + access token"| be
+    learner -->|"file upload<br/>(presigned URL)"| s3[("Amazon S3")]
     be --> s3
-    be --> llm
-    be --> emb
-    be -.->|"JWKS / token validation"| idp
+    be --> ai
+    be -.->|"JWKS"| idp
 ```
 
-### Primary capabilities (Proposed)
-
-| ID | Capability |
-|---|---|
-| CAP-1 | Upload documents and index them in a vector database. |
-| CAP-2 | Generate an MCQ quiz from a whole document or from a chosen topic within it. |
-| CAP-3 | Submit answers and receive a server-calculated score. |
-| CAP-4 | Show an explanation and the source document passage for every question. |
-| CAP-5 | Show history of previous attempts and scores. |
-
-Functional requirements with stable IDs are in [PRD.md](PRD.md): CAP-1 → FR-002–FR-006, CAP-2 → FR-007–FR-010, CAP-3 → FR-011–FR-012, CAP-4 → FR-013, CAP-5 → FR-014.
+| ID | Capability | Requirements | Status |
+|---|---|---|---|
+| CAP-1 | Upload documents and index them | FR-002–FR-006 | Implemented (API) |
+| CAP-2 | Generate a quiz from a document or a topic | FR-007–FR-010 | Implemented (API) |
+| CAP-3 | Submit answers, receive a server-calculated score | FR-011–FR-012 | Implemented (API) |
+| CAP-4 | Explanation and source passage per question | FR-013 | Implemented (API) |
+| CAP-5 | Attempt history | FR-014 | Implemented (API) |
 
 ---
 
@@ -80,327 +73,202 @@ Functional requirements with stable IDs are in [PRD.md](PRD.md): CAP-1 → FR-00
 
 | Inside the system (owned) | Outside the system (integrated) |
 |---|---|
-| Next.js frontend | Identity provider (Auth.js, Clerk, or Cognito — Open Question) |
-| Spring Boot API and background worker | LLM API (Anthropic / Bedrock / OpenAI) |
-| PostgreSQL + pgvector schema | Embedding API (OpenAI / Bedrock Titan) |
-| S3 bucket, SQS queues, Redis keys | Vercel platform, Upstash platform, AWS account |
-| Terraform modules and environments | GitHub (source, Actions runners) |
-| GitHub Actions workflows | |
+| Spring Boot API and worker | Amazon Cognito |
+| PostgreSQL schema | Amazon Bedrock |
+| S3 bucket, SQS queues, Redis keys | AWS platform, Redis provider |
+| Terraform and GitHub Actions workflows | GitHub |
+| Next.js frontend (Proposed) | Vercel |
 
-**Trust boundary rules (Proposed):**
+**Trust boundary rules:**
 
-1. The browser is untrusted. It never receives `correct_index`, explanations before submission, API keys, or database credentials.
-2. Uploaded files are untrusted input. They are parsed in the backend with size, type, and time limits.
-3. Document text sent to the LLM is untrusted. LLM output is treated as untrusted data and validated against a strict schema before storage.
-
----
-
-## 4. Current Architecture
-
-No architecture is implemented. The project is at the design stage. Sections 5 onward describe the proposed architecture.
+1. The browser is untrusted. It never receives correct answers or explanations before submission, or any server credential.
+2. Uploaded files are untrusted: type, size, character and time limits apply.
+3. Document text sent to the model, and model output, are untrusted; output is validated before storage.
 
 ---
 
-## 5. Proposed Architecture
-
-### 5.1 Container view
+## 4. Container View
 
 ```mermaid
 flowchart TB
-    subgraph Client
-        browser["Browser"]
-    end
-
-    subgraph Vercel
-        fe["Next.js App Router<br/>TypeScript, Tailwind, shadcn/ui"]
-    end
+    browser["Browser"]
 
     subgraph AWS
-        api["Spring Boot API<br/>(REST, Spring Security)"]
-        worker["Spring Boot Worker<br/>(SQS listeners)"]
-        sqs[["SQS<br/>ingest-jobs / generate-jobs<br/>+ dead-letter queues"]]
-        s3[("S3<br/>original files (private)")]
+        app["Spring Boot application<br/>HTTP API + SQS worker"]
+        sqs[["SQS<br/>ingest-jobs, generate-jobs<br/>+ dead-letter queues"]]
+        s3[("S3<br/>uploads, backups")]
         pg[("PostgreSQL + pgvector")]
-        secrets["Secrets Manager /<br/>SSM Parameter Store"]
+        params["SSM Parameter Store"]
+        bedrock["Bedrock"]
     end
 
-    subgraph Upstash
-        redis[("Redis<br/>job status, rate limits, cache")]
-    end
+    redis[("Redis<br/>progress, daily limits")]
 
-    subgraph AIProviders["AI providers"]
-        llm["LLM API"]
-        emb["Embedding API"]
-    end
-
-    browser --> fe
-    fe -->|"REST + JWT"| api
-    browser -->|"PUT/POST via presigned URL"| s3
-    api --> pg
-    api --> s3
-    api --> sqs
-    api --> redis
-    api --> llm
-    sqs --> worker
-    worker --> s3
-    worker --> pg
-    worker --> redis
-    worker --> emb
-    worker --> llm
-    api -.-> secrets
-    worker -.-> secrets
+    browser -->|"REST + token"| app
+    browser -->|"presigned PUT"| s3
+    app --> pg
+    app --> s3
+    app -->|publish| sqs
+    sqs -->|consume| app
+    app --> redis
+    app --> bedrock
+    params -.->|configuration and secrets| app
 ```
 
-### 5.2 Architectural style
+**Modular monolith.** One artifact with feature modules. It always serves HTTP and consumes the queues when `WORKER_ENABLED=true`. `dev` runs one instance doing both; `prod` runs separate `api` and `worker` services.
 
-- **Modular monolith (Proposed).** One Spring Boot codebase with clear feature modules. The same artifact runs in two roles chosen by Spring profile:
-  - `api` profile — serves HTTP requests.
-  - `worker` profile — consumes SQS jobs.
-  - In the free-tier setup both roles may run in a single process (Assumption: acceptable for MVP load).
-- **Asynchronous heavy work.** Parsing, embedding, and MCQ generation run off the request path through SQS, so users never wait on a long HTTP request.
-- **Single database for app data and vectors.** pgvector keeps relational data and embeddings in one PostgreSQL instance, avoiding a separate vector database.
+Parsing, embedding and generation run off the request path, so no HTTP request waits for a model.
 
 ---
 
-## 6. Technology Inventory
+## 5. Technology Inventory
 
-| Layer | Technology | Responsibility | Status |
-|---|---|---|---|
-| Frontend | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui | UI, upload, quiz, results, history pages | Proposed |
-| Frontend hosting | Vercel | Deploy frontend, auto-deploy from GitHub | Proposed |
-| Authentication | Auth.js **or** Clerk **or** AWS Cognito | Sign-in, issue JWT sent to backend | Open Question |
-| Backend | Java 21, Spring Boot 3, Spring Security | REST API, JWT validation, business logic | Proposed |
-| RAG / AI framework | Spring AI (alternative: LangChain4j) | Chunking, embeddings, vector search, LLM calls | Proposed |
-| Document parsing | Apache Tika / Apache PDFBox | Extract text from PDF and DOCX | Proposed |
-| File storage | AWS S3 | Original uploaded files | Proposed |
-| Database + vectors | PostgreSQL + pgvector | Users' documents, chunks, embeddings, quizzes, attempts | Proposed |
-| Schema migrations | Flyway (Assumption) | Versioned schema changes | Assumption |
-| Background jobs | AWS SQS | Async ingest and MCQ generation | Proposed |
-| Cache / rate limiting | Upstash Redis | Job progress, rate limits, idempotency keys, cache | Proposed |
-| LLM | Claude (Anthropic API or Bedrock) **or** OpenAI | MCQ generation | Open Question |
-| Embeddings | OpenAI `text-embedding-3-small` **or** Bedrock Titan | Convert chunks to vectors | Open Question |
-| Infrastructure as Code | Terraform | AWS, Vercel, Upstash resources | Proposed |
-| CI/CD | GitHub Actions | Build, test, Docker push, deploy | Proposed |
-| Container registry | AWS ECR | Backend Docker images | Proposed |
-
----
-
-## 7. Repository and Module Map
-
-The project uses a parent repository with Git submodules ([ADR-0001](ADR/0001-git-submodule-repository-structure.md)). Each submodule is an independent repository with its own branches, PRs, and CI.
-
-| Path | Repository | Status |
+| Layer | Technology | Status |
 |---|---|---|
-| `/` | [`quizora-ai`](https://github.com/ChamathDilshanC/quizora-ai) | Implemented (docs and governance) |
-| `frontend/` | [`quizora-frontend`](https://github.com/ChamathDilshanC/quizora-frontend) | Repository implemented; app Proposed |
-| `backend/` | [`quizora-backend`](https://github.com/ChamathDilshanC/quizora-backend) | Repository implemented; app Proposed |
-| `infra/` | [`quizora-infra`](https://github.com/ChamathDilshanC/quizora-infra) | Repository implemented; Terraform Proposed |
+| Backend | Java 21, Spring Boot 4.1, Spring Security, Maven | Implemented |
+| Persistence | Spring `JdbcClient` (no JPA) ([ADR-0006](ADR/0006-jdbc-exact-vector-search.md)) | Implemented |
+| Database + vectors | PostgreSQL 17 + pgvector ([ADR-0002](ADR/0002-postgresql-pgvector-single-store.md)) | Implemented |
+| Migrations | Flyway | Implemented |
+| Document parsing | Apache Tika (PDF and DOCX parsers) | Implemented |
+| Models | Claude Haiku 5.5 (Anthropic Java SDK on Bedrock), Titan Text Embeddings V2 ([ADR-0004](ADR/0004-bedrock-claude-and-titan.md)) | Implemented, not verified against AWS |
+| Authentication | Amazon Cognito ([ADR-0005](ADR/0005-cognito-authentication.md)) | Implemented, not verified against a real pool |
+| Files, jobs | Amazon S3, Amazon SQS ([ADR-0003](ADR/0003-sqs-async-processing.md)) | Implemented |
+| Cache / limits | Redis | Implemented |
+| Infrastructure as code | Terraform, AWS provider 6 ([ADR-0007](ADR/0007-deployment-topology.md)) | Implemented, not applied |
+| CI/CD | GitHub Actions, ECR | Implemented; deployment not run |
+| Frontend | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui on Vercel | Proposed |
 
-Proposed internal layout:
+---
+
+## 6. Repository and Module Map
+
+Parent repository with Git submodules ([ADR-0001](ADR/0001-git-submodule-repository-structure.md)).
 
 ```text
-quizora-ai/                   # parent repository
-├── AGENTS.md, CLAUDE.md, README.md, CONTRIBUTING.md, CONTRIBUTORS.md
-├── docs/                     # project documentation (this file), ADRs
-├── frontend/                 # submodule: Next.js app (Vercel)
-│   └── src/
-│       ├── app/              # App Router routes: upload, documents, quiz, results, history
-│       ├── components/       # Reusable UI components (shadcn/ui based)
-│       └── lib/              # API client, auth helpers, typed DTOs
-├── backend/                  # submodule: Spring Boot app (API + worker profiles)
-│   └── src/main/java/.../quizora/
-│       ├── auth/             # Security config, JWT validation, current-user resolution
-│       ├── document/         # Upload URLs, document records, ownership checks
-│       ├── ingestion/        # Text extraction, chunking, embedding, pgvector writes
-│       ├── quiz/             # Quiz requests, retrieval, LLM prompting, validation
-│       ├── attempt/          # Answer submission, scoring, history
-│       ├── jobs/             # SQS publishers/listeners, job status in Redis
-│       ├── ai/               # LLM and embedding provider adapters
-│       └── common/           # Error model, config properties, rate limiting
+quizora-ai/                   # documentation and governance
+├── frontend/                 # submodule: Next.js (Proposed)
+├── backend/                  # submodule: Spring Boot
+│   └── src/main/java/io/github/chamathdilshanc/quizora/
+│       ├── auth/             # security configuration, token validation
+│       ├── document/         # presigned uploads, document records
+│       ├── ingestion/        # extraction, chunking, embedding
+│       ├── chunk/            # chunk storage and vector search
+│       ├── quiz/             # passage selection, generation, validation
+│       ├── attempt/          # scoring, history
+│       ├── jobs/             # SQS, retries, progress
+│       ├── ai/               # model adapters and offline stub
+│       └── common/           # errors, configuration, limits
 └── infra/                    # submodule: Terraform
-    ├── modules/              # vpc, ec2, ecs, rds, s3, sqs, iam, ecr
-    └── envs/
-        ├── dev/
-        └── prod/
+    ├── bootstrap/
+    ├── envs/{dev,prod}/
+    └── modules/              # network, storage, queue, auth, ecr, app_iam,
+                              # ec2_app, ecs_app, rds, github_deploy, monitoring
 ```
 
-CI/CD workflows (`.github/workflows/`) will live in each submodule repository, next to the code they build.
+**Dependency rule:** feature modules (`document`, `ingestion`, `quiz`, `attempt`) may use `ai`, `chunk`, `jobs`, `common` and each other's public service API, never another module's repository. `ai` and `common` depend on no feature module.
 
-Module dependency rule (Proposed): feature modules (`document`, `ingestion`, `quiz`, `attempt`) may depend on `ai`, `jobs`, and `common`; they must not depend on each other's internals except through service interfaces. `ai` and `common` depend on no feature module.
+**Layers:** transport (controllers, queue consumer, DTOs) → application services → domain rules (scoring, validation, chunking, upload policy) → persistence and adapters.
 
 ---
 
-## 8. Application Layers
+## 7. External Integrations
 
-### 8.1 Backend
-
-| Layer | Responsibility | Examples |
+| Integration | Used by | Failure behaviour |
 |---|---|---|
-| Transport | HTTP controllers, SQS listeners, request/response DTOs, input validation | `QuizController`, `IngestJobListener` |
-| Application / service | Use-case orchestration, transactions, ownership checks | `QuizGenerationService`, `ScoringService` |
-| Domain | Entities and rules (scoring, MCQ validation) | `Question`, `McqValidator` |
-| Persistence | Repositories, SQL, pgvector queries | `ChunkRepository` |
-| Adapters | S3, SQS, Redis, LLM, embeddings, Tika | `S3StorageAdapter`, `LlmClient` |
-
-Controllers stay thin; scoring and MCQ validation live in the service/domain layer.
-
-### 8.2 Frontend
-
-| Layer | Responsibility |
-|---|---|
-| Routes (`app/`) | Pages and layouts: upload, document list, quiz, results, history |
-| Components | Presentational UI, loading/empty/error states |
-| Data access (`lib/api`) | Typed API client that attaches the JWT; no direct calls to AWS, Redis, DB, or LLM |
+| Cognito | `auth` | No valid access token → `401` |
+| S3 | `document`, `ingestion` | Missing or unacceptable object → `400` |
+| SQS | `jobs` | Publish fails → record marked `FAILED`, `503`; consume failures retried then dead-lettered |
+| Redis | `jobs`, `common` | Daily limits fail closed (`503`); progress falls back to database status |
+| Bedrock | `ai` | SDK retries throttling and server errors; the job is then retried; refusals and client errors are permanent |
 
 ---
 
-## 9. Service Responsibilities
+## 8. End-to-End Data Flows
 
-| Module | Owns | Does not own |
-|---|---|---|
-| `auth` | JWT validation, mapping token subject to `user_id` | User credential storage (delegated to identity provider) |
-| `document` | Presigned upload URLs, `documents` rows, status transitions, ownership | Text extraction |
-| `ingestion` | Extract → chunk → embed → store chunks; progress updates | Quiz logic |
-| `quiz` | Chunk selection, prompt building, LLM call, output validation, `quizzes`/`questions` rows | Scoring |
-| `attempt` | Answer submission, server-side scoring, `attempts`/`attempt_answers`, history | Question generation |
-| `jobs` | Queue publishing/consuming, retries, job status keys in Redis | Business rules of each job |
-| `ai` | Provider-neutral interfaces for chat completion and embeddings | Prompt content (owned by `quiz`) |
-
----
-
-## 10. External Integrations
-
-| Integration | Used by | Purpose | Failure behaviour (Proposed) |
-|---|---|---|---|
-| Identity provider | Frontend, `auth` | Sign-in, JWT issuance, JWKS | Requests without a valid token get `401` |
-| AWS S3 | `document`, `ingestion` | Store original files | Upload confirmation fails if the object is missing or too large |
-| AWS SQS | `jobs` | Ingest and generation jobs | Retries, then dead-letter queue |
-| Upstash Redis | `jobs`, `common` | Progress, rate limits, idempotency | Rate limiting fails closed for generation; progress falls back to DB status |
-| Embedding API | `ingestion`, `quiz` (topic search) | Vectors for chunks and topic queries | Bounded retry with backoff; document marked `FAILED` after final attempt |
-| LLM API | `quiz` | MCQ generation | Bounded retry; quiz marked `FAILED` after final attempt |
-| Vercel | Frontend | Hosting and preview deployments | — |
-
-AI provider calls go through the `ai` module so the provider can be switched by configuration (Open Question: final provider choice).
-
----
-
-## 11. End-to-End Data Flows
-
-### 11.1 Document upload and ingest
+### 8.1 Upload and ingest
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor U as Learner
-    participant FE as Frontend
-    participant API as Backend API
+    participant FE as Client
+    participant API as API
     participant S3 as S3
     participant Q as SQS ingest-jobs
     participant W as Worker
-    participant DB as PostgreSQL + pgvector
-    participant R as Redis
-    participant E as Embedding API
+    participant DB as PostgreSQL
+    participant B as Bedrock (Titan)
 
-    U->>FE: Choose file
-    FE->>API: POST /api/v1/documents/upload-url (name, type, size)
-    API->>API: Validate type and size limits
-    API-->>FE: Presigned URL + s3Key (users/{userId}/...)
-    FE->>S3: Upload file directly
-    FE->>API: POST /api/v1/documents (s3Key, title)
-    API->>S3: HeadObject (exists, size, content type)
-    API->>DB: Insert documents row (status UPLOADED)
-    API->>Q: Send ingest job {documentId}
-    API-->>FE: 202 Accepted {documentId}
-    Q->>W: Deliver job
-    W->>DB: Set status PROCESSING
-    W->>S3: Download file
-    W->>W: Extract text (Tika / PDFBox)
-    W->>W: Split into 500–800 token chunks with overlap
-    W->>E: Embed chunks (batched)
-    W->>DB: Replace chunks for document (one transaction)
-    W->>R: Update progress
-    W->>DB: Set status READY (or FAILED)
-    loop Polling
-        FE->>API: GET /api/v1/documents/{id}/status
-        API->>R: Read progress
-        API-->>FE: Status + progress
-    end
+    FE->>API: POST /documents/upload-url (name, type, size)
+    API->>API: Type, size and daily URL limit
+    API-->>FE: Presigned PUT URL + key under users/{userId}/
+    FE->>S3: PUT file (signed content type and length)
+    FE->>API: POST /documents (s3Key, title)
+    API->>S3: HeadObject
+    API->>DB: Insert document (UPLOADED)
+    API->>Q: documentId
+    API-->>FE: 202
+    Q->>W: Job
+    W->>DB: PROCESSING
+    W->>S3: Download
+    W->>W: Extract text, split into chunks
+    W->>B: Embed
+    W->>DB: Replace chunks and set READY (one transaction)
 ```
 
-### 11.2 MCQ generation
+### 8.2 Quiz generation
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor U as Learner
-    participant FE as Frontend
-    participant API as Backend API
-    participant R as Redis
+    participant FE as Client
+    participant API as API
     participant Q as SQS generate-jobs
     participant W as Worker
     participant DB as PostgreSQL + pgvector
-    participant E as Embedding API
-    participant L as LLM API
+    participant B as Bedrock
 
-    U->>FE: Pick document, question count, difficulty, optional topic
-    FE->>API: POST /api/v1/quizzes
-    API->>R: Check daily generation limit
-    API->>DB: Verify document is READY and owned by user
-    API->>DB: Insert quizzes row (status GENERATING)
-    API->>Q: Send generate job {quizId}
-    API-->>FE: 202 Accepted {quizId}
-    Q->>W: Deliver job
+    FE->>API: POST /quizzes
+    API->>DB: Document owned and READY
+    API->>API: Daily limit
+    API->>DB: Insert quiz (GENERATING)
+    API->>Q: quizId
+    API-->>FE: 202
+    Q->>W: Job
     alt Topic given
-        W->>E: Embed topic
-        W->>DB: Vector similarity search on chunks
+        W->>B: Embed topic
+        W->>DB: Nearest chunks of this document
     else No topic
-        W->>DB: Sample chunks across the whole document
+        W->>DB: Chunks spread across the document
     end
-    W->>L: Prompt with chunks + JSON schema
-    L-->>W: JSON questions
-    W->>W: Validate (4 options, correctIndex 0–3, no duplicates, valid sourceChunkId)
-    W->>DB: Insert valid questions, set quiz READY (or FAILED)
-    FE->>API: GET /api/v1/quizzes/{id}
-    API-->>FE: Questions + options only (no correct answers)
+    W->>B: Claude: numbered passages + JSON schema
+    B-->>W: Candidate questions
+    W->>W: Validate, top up once, shuffle options
+    W->>DB: Insert questions and set READY (one transaction)
 ```
 
-LLM output schema (per question):
-
-```json
-{
-  "question": "string",
-  "options": ["string", "string", "string", "string"],
-  "correctIndex": 0,
-  "explanation": "string",
-  "sourceChunkId": "uuid"
-}
-```
-
-If fewer valid questions come back than requested, the worker may make one follow-up request for the missing count (Proposed); otherwise the quiz is saved with the valid questions and `question_count` reflects the real number.
-
-### 11.3 Answering and scoring
+### 8.3 Answering and scoring
 
 ```mermaid
 sequenceDiagram
     autonumber
-    actor U as Learner
-    participant FE as Frontend
-    participant API as Backend API
+    participant FE as Client
+    participant API as API
     participant DB as PostgreSQL
 
-    FE->>API: GET /api/v1/quizzes/{id}
-    API-->>FE: question text + options (no correct_index, no explanation)
-    U->>FE: Select answers and submit
-    FE->>API: POST /api/v1/quizzes/{id}/attempts (Idempotency-Key)
-    API->>DB: Load correct answers for quiz
-    API->>API: Compare and calculate score
-    API->>DB: Insert attempts + attempt_answers (one transaction)
+    FE->>API: GET /quizzes/{id}
+    API-->>FE: Question text and options only
+    FE->>API: POST /quizzes/{id}/attempts (Idempotency-Key)
+    API->>DB: Load correct answers
+    API->>API: Score
+    API->>DB: Insert attempt and answers (one transaction)
     API-->>FE: Score, correct answers, explanations, source passages
 ```
 
 ---
 
-## 12. Database Relationships
+## 9. Database
+
+Source of truth: `backend/src/main/resources/db/migration/`.
 
 ```mermaid
 erDiagram
@@ -416,18 +284,18 @@ erDiagram
         uuid id PK
         text user_id
         text title
-        text s3_key
+        text s3_key UK
         text content_type
         bigint size_bytes
         text status
-        timestamptz created_at
+        text failure_reason
     }
     chunks {
         uuid id PK
         uuid document_id FK
         int chunk_index
         text content
-        vector embedding
+        vector embedding "1024"
     }
     quizzes {
         uuid id PK
@@ -435,13 +303,15 @@ erDiagram
         uuid document_id FK
         text topic
         text difficulty
+        int requested_count
         int question_count
         text status
-        timestamptz created_at
+        text failure_reason
     }
     questions {
         uuid id PK
         uuid quiz_id FK
+        int position
         text text
         jsonb options
         smallint correct_index
@@ -454,352 +324,250 @@ erDiagram
         text user_id
         int score
         int total
+        text idempotency_key
         timestamptz submitted_at
     }
     attempt_answers {
         uuid id PK
         uuid attempt_id FK
         uuid question_id FK
-        smallint selected_index
+        smallint selected_index "null = unanswered"
         boolean is_correct
     }
 ```
 
-| Table | Notes (Proposed) |
-|---|---|
-| `documents` | `status` ∈ `UPLOADED`, `PROCESSING`, `READY`, `FAILED`. `content_type` and `size_bytes` support upload validation. Index on `(user_id, created_at)`. |
-| `chunks` | `embedding vector(N)` with an HNSW index (cosine distance). Unique `(document_id, chunk_index)`. `ON DELETE CASCADE` from `documents`. |
-| `quizzes` | Several quizzes per document. `difficulty` ∈ `EASY`, `MEDIUM`, `HARD`. `status` ∈ `GENERATING`, `READY`, `FAILED` supports async generation. |
-| `questions` | `correct_index` CHECK 0–3 and never serialized to the client before submission. `source_chunk_id` `ON DELETE SET NULL`. |
-| `attempts` | Several attempts per quiz. Index on `(user_id, submitted_at)` for history. |
-| `attempt_answers` | One row per answered question. Unique `(attempt_id, question_id)`. |
-
-- `user_id` stores the identity provider's subject claim (Assumption: no local `users` table is needed for MVP).
-- Embedding dimension `N` depends on the embedding model: 1536 for OpenAI `text-embedding-3-small`; Bedrock Titan Text Embeddings V2 defaults to 1024. Changing models requires re-embedding every chunk.
-- `quizzes.status`, `documents.content_type`, and `documents.size_bytes` are additions to the original idea, needed for async generation and upload validation.
-- Spring AI's default `PgVectorStore` uses its own table layout. Using the custom `chunks` table above means querying pgvector through JDBC directly or adapting the store (Open Question).
+- Status values: documents `UPLOADED`, `PROCESSING`, `READY`, `FAILED`; quizzes `GENERATING`, `READY`, `FAILED`.
+- CHECK constraints enforce statuses, exactly four options, indexes 0–3 and `score <= total`.
+- `UNIQUE(user_id, idempotency_key)` makes attempt submission idempotent.
+- `user_id` is the token's subject; there is no local `users` table.
+- No approximate vector index: every search is limited to one document ([ADR-0006](ADR/0006-jdbc-exact-vector-search.md)).
+- Changing the embedding model or dimension requires a migration and re-embedding every chunk.
 
 ---
 
-## 13. API Contracts (Proposed)
+## 10. API Contract
 
-Base path: `/api/v1`. All endpoints require `Authorization: Bearer <JWT>`. All lookups are scoped to the caller's `user_id`; another user's resource returns `404`.
+Base path `/api/v1`. All endpoints need `Authorization: Bearer <access token>`. Another user's resource returns `404`. The generated schema is [openapi.json](https://github.com/ChamathDilshanC/quizora-backend/blob/main/docs/openapi.json).
 
 | Method | Path | Purpose | Success |
 |---|---|---|---|
-| `POST` | `/documents/upload-url` | Validate file metadata, return presigned upload URL and `s3Key` | `200` |
-| `POST` | `/documents` | Confirm upload, create document, enqueue ingest | `202` |
-| `GET` | `/documents` | List the caller's documents (paginated) | `200` |
-| `GET` | `/documents/{id}/status` | Status and ingest progress | `200` |
-| `POST` | `/quizzes` | Request generation `{documentId, questionCount, difficulty, topic?}` | `202` |
-| `GET` | `/quizzes/{id}` | Quiz status and questions **without** answers | `200` |
-| `POST` | `/quizzes/{id}/attempts` | Submit answers, receive score and explanations | `201` |
-| `GET` | `/attempts` | Attempt history (paginated) | `200` |
-| `GET` | `/attempts/{id}` | One attempt with answers, explanations, sources | `200` |
+| `POST` | `/documents/upload-url` | `{fileName, contentType, sizeBytes}` → presigned URL | `200` |
+| `POST` | `/documents` | `{s3Key, title}` → register and queue | `202` |
+| `GET` | `/documents` | Own documents (paged) | `200` |
+| `GET` | `/documents/{id}` | One document | `200` |
+| `GET` | `/documents/{id}/status` | Status, stage, percent, failure reason | `200` |
+| `POST` | `/documents/{id}/retry` | Retry a failed ingest | `202` |
+| `POST` | `/quizzes` | `{documentId, questionCount 1–20, difficulty, topic?}` | `202` |
+| `GET` | `/quizzes?documentId=` | Own quizzes (paged) | `200` |
+| `GET` | `/quizzes/{id}` | Status, progress, questions **without answers** | `200` |
+| `POST` | `/quizzes/{id}/retry` | Retry a failed generation | `202` |
+| `POST` | `/quizzes/{id}/attempts` | `{answers:[{questionId, selectedIndex}]}` + `Idempotency-Key` | `201` |
+| `GET` | `/attempts` | History (paged) | `200` |
+| `GET` | `/attempts/{id}` | Attempt with answers, explanations, sources | `200` |
 
-Contract rules:
-
-- Response DTOs are separate from entities. The question DTO for an unsubmitted quiz has no `correctIndex` or `explanation` field at all.
-- Lists use bounded pagination (`page`, `size` ≤ 50).
-- The full contract will be published as OpenAPI in `docs/API_SPEC.md` (planned) once endpoints exist.
-
----
-
-## 14. Authentication and Authorization
-
-- **Authentication (Proposed):** the frontend signs the user in through the chosen identity provider and sends the JWT to the backend. Spring Security (OAuth2 Resource Server) validates signature, issuer, audience, and expiry on every request using the provider's JWKS.
-- **Authorization (Proposed):** single role (`learner`). Every query filters by `user_id` from the token. Ownership is checked in the service layer, not only in controllers.
-- **Upload keys:** presigned URLs are generated only for keys under `users/{userId}/`; `POST /documents` rejects any `s3Key` outside the caller's prefix.
-- **Open Question:** Auth.js, Clerk, or Cognito. Cognito keeps everything in AWS; Clerk is fastest to integrate; Auth.js needs the frontend to issue backend-verifiable JWTs.
+- Pagination: `page` ≥ 0, `size` 1–50.
+- Errors: RFC 9457 Problem Details with `traceId`. `400` validation, `401`, `404`, `409` wrong state, `429` with `Retry-After`, `503` dependency unavailable.
+- Request bodies are limited to 256 KB and must declare their length (`411` otherwise).
 
 ---
 
-## 15. Background Processing and Queues
+## 11. Authentication and Authorization
 
-| Queue | Message | Consumer | Dead-letter queue |
-|---|---|---|---|
-| `ingest-jobs` | `{ "documentId": "uuid" }` | `ingestion` | `ingest-jobs-dlq` after 3 receives |
-| `generate-jobs` | `{ "quizId": "uuid" }` | `quiz` | `generate-jobs-dlq` after 3 receives |
-
-- Messages carry IDs only; the worker loads all other data from the database.
-- Visibility timeout is set above the longest expected job time (Assumption: 5 minutes for ingest of a large PDF).
-- Why a queue: parsing, embedding, and LLM calls can take tens of seconds and fail intermittently. SQS gives retries and a dead-letter queue without extra servers. Free-tier alternative: a Redis-backed queue (trade-off in Section 26).
+- The frontend signs users in with the Cognito authorization code flow with PKCE and sends the **access token**.
+- The backend verifies signature, issuer and expiry with the pool's keys, and that the token is an access token issued to our client (`client_id`, or `aud` for other OIDC providers).
+- One role (learner). Ownership is enforced in service queries.
+- Upload URLs are issued only under `users/{userId}/`; other keys are rejected.
+- Local development uses a mock OAuth server; the application has no authentication bypass.
 
 ---
 
-## 16. Caching Strategy
+## 12. Jobs, Retries and Idempotency
 
-| Redis key | Content | TTL | Invalidation |
-|---|---|---|---|
-| `job:doc:{documentId}` | Ingest progress (stage, percent) | 1 hour | Overwritten on each update; DB `status` is the source of truth |
-| `job:quiz:{quizId}` | Generation progress | 1 hour | Same as above |
-| `ratelimit:gen:{userId}:{yyyy-mm-dd}` | Quiz generations today | 24 hours | Expires at end of window |
-| `idem:{userId}:{key}` | Stored response of an attempt submission | 24 hours | Expires |
-
-- Generated quizzes are stored in PostgreSQL and reused; they are not regenerated on every view.
-- No response caching of quiz content in Redis for MVP; PostgreSQL reads are sufficient (Assumption).
-
----
-
-## 17. Configuration and Environment Management
-
-Environments: `local` (Docker Compose), `dev`, `prod`. Configuration comes from environment variables and Spring profiles; no environment-specific values in shared code.
-
-| Variable | Component | Description |
+| Queue | Message | Dead-letter after |
 |---|---|---|
-| `NEXT_PUBLIC_API_BASE_URL` | Frontend | Backend base URL |
-| `AUTH_*` | Frontend | Identity provider settings (depends on choice) |
-| `SPRING_PROFILES_ACTIVE` | Backend | `api`, `worker`, or both |
-| `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | Backend | PostgreSQL connection |
-| `S3_BUCKET` | Backend | Upload bucket name |
-| `SQS_INGEST_QUEUE_URL`, `SQS_GENERATE_QUEUE_URL` | Backend | Queue URLs |
-| `REDIS_URL` | Backend | Upstash Redis connection |
-| `JWT_ISSUER_URI`, `JWT_AUDIENCE` | Backend | Token validation |
-| `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` | Backend | MCQ generation |
-| `EMBEDDING_PROVIDER`, `EMBEDDING_MODEL`, `EMBEDDING_API_KEY` | Backend | Embeddings |
-| `UPLOAD_MAX_BYTES` | Backend | Maximum upload size |
-| `QUIZ_DAILY_LIMIT` | Backend | Generations per user per day |
+| `ingest-jobs` | document ID | 3 receives |
+| `generate-jobs` | quiz ID | 3 receives |
 
-The backend validates required configuration at startup. An `.env.example` with safe placeholders will be kept in each app.
+- Visibility timeout 5 minutes, extended while a job runs.
+- Permanent failures (unreadable file, model refusal) mark the record `FAILED` and delete the message.
+- Other failures are retried with a growing delay; the last attempt marks the record `FAILED`.
+- A reaper marks records stuck for 30 minutes as `FAILED`; users can retry.
 
----
-
-## 18. Secrets Boundaries
-
-- Secrets (DB password, LLM and embedding API keys, Redis token) live in AWS Secrets Manager or SSM Parameter Store and are injected at runtime. They are never committed to Git.
-- The frontend holds no backend secrets. Only `NEXT_PUBLIC_*` values reach the browser.
-- AWS access from EC2/ECS uses IAM roles, not static access keys.
-- GitHub Actions deploys to AWS through OIDC role assumption (Proposed) rather than long-lived keys.
-- Logs never contain tokens, API keys, authorization headers, or full document text.
+| Operation | Idempotency |
+|---|---|
+| Register upload | Unique `s3_key` returns the existing document |
+| Ingest job | `READY` documents are skipped; chunks replaced in one transaction under a row lock |
+| Generation job | Only `GENERATING` quizzes are processed, under a row lock |
+| Submit attempt | Same `Idempotency-Key` returns the first result, so answers cannot change after reveal |
 
 ---
 
-## 19. Error Handling
+## 13. Caching and Limits
 
-- API errors use one JSON shape based on RFC 9457 Problem Details: `type`, `title`, `status`, `detail`, `traceId`.
-- Error categories: validation (`400`), authentication (`401`), not found / not owned (`404`), rate limit (`429`), provider or infrastructure failure (`502`/`503`), unexpected (`500`).
-- Stack traces are never returned to clients.
-- Job failures set `documents.status` or `quizzes.status` to `FAILED`; the frontend shows a retry action.
-
----
-
-## 20. Retries and Idempotency
-
-| Operation | Retry | Idempotency |
+| Redis key | Content | TTL |
 |---|---|---|
-| Embedding / LLM calls | Up to 3 tries, exponential backoff with jitter, only on timeouts, `429`, and `5xx` | — |
-| Ingest job | SQS redelivery (max 3) | Worker deletes and re-inserts the document's chunks in one transaction; a `READY` document is skipped |
-| Generate job | SQS redelivery (max 3) | A quiz not in `GENERATING` is skipped; questions are written in one transaction with the status change |
-| Attempt submission | Client may retry | `Idempotency-Key` header stored in Redis returns the original result |
-| Upload confirmation | Client may retry | Unique `s3_key` on `documents` prevents duplicate rows |
+| `job:{INGEST\|GENERATE}:{id}` | Progress stage and percent | 1 hour |
+| `ratelimit:{action}:{userId}:{date}` | Daily counters: `upload-url`, `upload`, `quiz` | 2 days |
+
+Defaults per user per UTC day: 40 upload URLs, 20 uploads, 10 quiz generations. PostgreSQL is the source of truth for status; quiz content is not cached.
 
 ---
 
-## 21. Observability
+## 14. Configuration and Secrets
 
-- Structured JSON logs with `traceId`, `userId` (pseudonymous subject), `documentId`/`quizId`, event name, duration, result.
-- Key metrics: ingest duration, generation duration, LLM token usage and cost per quiz, validation rejection rate, queue depth, DLQ size, API latency and error rate.
-- Health endpoints: Spring Boot Actuator `/actuator/health` (liveness and readiness).
-- Free tier: CloudWatch Logs and basic alarms on DLQ depth. Production: add dashboards and OpenTelemetry tracing when justified.
+All configuration comes from environment variables, validated at startup; the list is in the backend's [.env.example](https://github.com/ChamathDilshanC/quizora-backend/blob/main/.env.example). The `local` profile points at Docker Compose emulators.
+
+- In AWS, settings and secrets come from SSM Parameter Store (and Terraform for ECS environment values).
+- Database passwords and the Redis URL are written with write-only arguments and are not in Terraform state.
+- AWS access uses IAM roles; GitHub Actions deploys through OIDC. No long-lived keys.
+- Logs carry IDs, counts and durations, never tokens or document text.
 
 ---
 
-## 22. Testing Architecture
+## 15. Observability
 
-| Level | Scope | Tools (Proposed) |
+- Logs with a trace ID (`X-Trace-Id` for requests, job ID for workers), token usage per model call, ingest and generation durations. Plain text format; structured JSON is Proposed.
+- Health: `/actuator/health`, with liveness and readiness probes.
+- Alarms: dead-letter messages, instance status checks (`dev`), API 5xx (`prod`), monthly budget.
+- Metrics dashboards and tracing: Proposed.
+
+---
+
+## 16. Testing
+
+| Level | Scope | Status |
 |---|---|---|
-| Unit | Scoring, MCQ validator, chunker, ownership rules | JUnit 5, AssertJ |
-| Integration | Repositories and pgvector queries, SQS and S3 adapters | Testcontainers (PostgreSQL + pgvector, LocalStack) |
-| Contract | API DTOs never expose `correctIndex` before submission | Spring MockMvc / WebTestClient |
-| AI evaluation | Generated MCQ quality on a fixed sample document set | Offline evaluation script with stored fixtures |
-| Frontend | Components and pages | Vitest + Testing Library; Playwright for upload → quiz → results |
-
-LLM and embedding providers are mocked in unit and integration tests; real provider calls run only in a manual or scheduled evaluation job.
+| Unit | Chunker, extractor, upload policy, validator, scorer, token rules, model request format, queue retry rules | Implemented |
+| Integration | Full flows on PostgreSQL + pgvector, Redis, ElasticMQ, S3Mock: secrecy, ownership, limits, idempotency, failures | Implemented |
+| Smoke | `local/smoke_test.py` against a running stack | Implemented |
+| AI evaluation | Question quality on a fixed document set | Proposed — **no quality evidence exists yet** |
+| Load | Latency and capacity | Proposed |
+| Frontend | Components and end-to-end | Proposed |
 
 ---
 
-## 23. Deployment Topology
+## 17. Deployment Topology
 
-### 23.1 Free-tier setup (MVP / demo)
+Implemented in Terraform; never applied. Region `ap-south-1`.
+
+### 17.1 `dev`: single server
 
 ```mermaid
 flowchart LR
-    user(["Browser"]) --> vercel["Vercel Hobby<br/>Next.js"]
-    vercel -->|HTTPS| eip["Elastic IP"]
-    subgraph EC2["Single EC2 instance (Docker Compose)"]
-        caddy["Caddy / Nginx<br/>Let's Encrypt TLS"]
-        app["Spring Boot<br/>api + worker profiles"]
-        pg[("Postgres + pgvector<br/>container")]
+    user(["Client"]) --> eip["Elastic IP"]
+    subgraph EC2["EC2 t3.small (Docker Compose)"]
+        caddy["Caddy<br/>TLS"]
+        app["Spring Boot<br/>API + worker"]
+        pg[("PostgreSQL + pgvector<br/>separate EBS volume")]
+        redis[("Redis")]
     end
-    eip --> caddy --> app --> pg
-    app --> s3[("S3")]
-    app --> sqs[["SQS"]]
-    app --> redis[("Upstash Redis<br/>free plan")]
+    eip --> caddy --> app
+    app --> pg
+    app --> redis
+    app --> aws["S3 · SQS · Bedrock"]
+    pg -->|nightly dump| s3[("S3 backups")]
 ```
 
-### 23.2 Production setup
+### 17.2 `prod`: high availability
 
 ```mermaid
 flowchart LR
-    user(["Browser"]) --> vercel["Vercel Pro<br/>Next.js"]
-    vercel -->|HTTPS| alb["Application Load Balancer<br/>ACM certificate"]
+    user(["Client"]) --> alb["Load balancer<br/>ACM certificate"]
     subgraph VPC
-        alb --> api["ECS Fargate<br/>api service"]
-        worker["ECS Fargate<br/>worker service"]
-        rds[("RDS PostgreSQL + pgvector<br/>Multi-AZ")]
+        alb --> api["Fargate api<br/>2–4 tasks"]
+        worker["Fargate worker<br/>1–3 tasks"]
+        rds[("RDS PostgreSQL<br/>Multi-AZ, private")]
     end
     api --> rds
     worker --> rds
     api --> sqs[["SQS + DLQ"]]
     sqs --> worker
-    api --> s3[("S3")]
-    worker --> s3
-    api --> redis[("Upstash Redis<br/>pay-as-you-go")]
+    api --> redis[("Managed Redis")]
     worker --> redis
 ```
 
-| Component | Free-tier (MVP) | Production |
+No NAT gateway: Fargate tasks have public IPs and accept traffic only from the load balancer.
+
+### 17.3 Delivery
+
+1. Pull requests run CI (format, tests, image scan, secret scan; Terraform checks).
+2. Merging does **not** deploy.
+3. A maintainer runs the Deploy workflow, which tests, pushes an image tagged with the commit SHA, and rolls it out. On EC2 it runs one restricted SSM document with automatic rollback; on ECS it registers new task revisions with the circuit breaker.
+
+---
+
+## 18. Security and Cost Controls
+
+Security (implemented in code; infrastructure items take effect when applied):
+
+- Answers are absent from pre-submission response types.
+- Ownership checks on every user-data query.
+- Private, encrypted bucket; short-lived presigned URLs with signed size and type.
+- Parser limits against hostile files; passages marked as data in prompts; validated model output.
+- Only ports 80 and 443 are public; no SSH; IMDSv2 required; least-privilege roles.
+
+Cost:
+
+- Daily limits, at most 12 passages and 16,000 output tokens per generation call, at most two calls per quiz.
+- Monthly AWS budget alert; `dev` avoids load balancer, NAT gateway and RDS.
+- `dev` is still billed hourly (server, volumes, public IP) when running.
+
+---
+
+## 19. Trade-offs and Risks
+
+| Decision | Alternative | Reason |
 |---|---|---|
-| Frontend | Vercel Hobby | Vercel Pro |
-| Backend | One EC2 instance, Docker Compose | ECS Fargate + ALB, separate api and worker services |
-| Database | Postgres + pgvector container on the same EC2, or Neon / Supabase free tier | RDS PostgreSQL + pgvector, Multi-AZ |
-| File storage | S3 | S3 |
-| Jobs | SQS (or Redis queue) | SQS + dead-letter queues |
-| Redis | Upstash free plan | Upstash pay-as-you-go |
-| HTTPS | Caddy / Nginx + Let's Encrypt, Elastic IP | ALB + ACM certificate |
-| Estimated cost | Within AWS Free plan credits; a few USD for LLM API | USD 30–60+ per month (Assumption) |
+| pgvector in PostgreSQL | Vector database | One store, transactional, cheaper |
+| Exact search per document | HNSW index | A filtered approximate index loses recall; documents are small |
+| SQS | Redis queue | Managed retries and dead-lettering |
+| Own model interfaces | Spring AI | Two small calls; direct SDKs expose the options we need |
+| Single server for `dev` | Fargate from the start | Much lower cost |
 
-Free-tier constraints:
-
-- Avoid ALB, NAT Gateway, and RDS in the free setup; they consume credits fastest.
-- The AWS Free plan (up to USD 200 credits, up to 6 months) closes the account when it ends. Decide before then whether to upgrade to a paid plan or migrate (Open Question).
-
-### 23.3 Infrastructure as Code
-
-- Terraform modules in `infra/modules/` (vpc, ec2, ecs, rds, s3, sqs, iam, ecr) are composed per environment in `infra/envs/dev` and `infra/envs/prod`.
-- Vercel and Upstash resources are managed with their Terraform providers.
-- Terraform state is stored in a versioned, encrypted S3 bucket with state locking (remote backend).
-- Standard workflow: `terraform init` → `terraform plan` → `terraform apply`; `terraform destroy` tears down test environments.
-
-### 23.4 CI/CD pipeline
-
-```mermaid
-flowchart LR
-    pr["Pull request"] --> ci["GitHub Actions<br/>build, lint, test"]
-    ci --> merge["Merge to main"]
-    merge --> img["Build Docker image<br/>push to ECR"]
-    img --> deploy["Deploy to EC2<br/>or ECS service"]
-    merge --> vercel["Vercel auto-deploys<br/>frontend"]
-```
-
-1. Pull requests run backend build and tests, frontend lint, typecheck, and tests, and `terraform plan` for changed infrastructure.
-2. A merge to `main` builds the backend Docker image and pushes it to ECR.
-3. The new image is deployed to EC2 (free tier) or the ECS services (production).
-4. Vercel deploys the frontend from GitHub automatically.
+| Risk | Mitigation / status |
+|---|---|
+| Wrong or ambiguous questions | Validation and source citation; **evaluation set still missing** |
+| Bedrock behaviour differs from the local stand-in | Run a real end-to-end test on first deployment |
+| Global inference processes prompts outside the region | Documented; use a regional profile if data residency matters |
+| AI cost spikes | Daily limits, token caps, budget alert |
+| Single server failure | Accepted for `dev`; backups and a separate data volume |
+| Malicious uploads | Limits and timeouts; parsing is not process-isolated |
+| AWS Free plan account closure | Decide upgrade or migration before credits end (Open Question) |
 
 ---
 
-## 24. Scalability and Reliability
-
-- The API is stateless; it scales horizontally behind the ALB in production.
-- Workers scale on SQS queue depth independently of the API.
-- HNSW index keeps vector search fast as chunk counts grow; searches are always filtered by `document_id`.
-- Embedding calls are batched to reduce latency and per-request overhead.
-- Single-EC2 free setup has no redundancy; acceptable for MVP/demo only (Assumption).
-- Production database backups: RDS automated backups and point-in-time recovery.
-
----
-
-## 25. Security and Cost Controls
-
-### Security (Proposed)
-
-- Never return `correct_index` or explanations in any response before the attempt is submitted.
-- Validate the JWT on every request; users can access only their own documents, quizzes, and attempts.
-- Keep the S3 bucket private with Block Public Access; use presigned URLs only, with short expiry.
-- Enforce upload type allow-list (PDF, DOCX, TXT/MD) and size limit; verify after upload with `HeadObject`.
-- Bound text extraction (max characters, parse timeout) to resist decompression bombs and oversized documents.
-- Treat document content as data in prompts; validate every LLM output against the schema to limit prompt-injection effects.
-- Protect the AWS root user with MFA; use least-privilege IAM roles per service.
-- Configure CORS to allow only the frontend origin.
-
-### Cost control (Proposed)
-
-- AWS Budgets alert at USD 1–5.
-- Daily per-user quiz generation limit through Upstash Redis.
-- Store generated MCQs and reuse them instead of regenerating.
-- Use a small, low-cost LLM model for MCQ generation; cap input chunks and output tokens per request.
-- Run `terraform destroy` on test environments when finished.
-
----
-
-## 26. Technical Trade-offs
-
-| Decision | Chosen (Proposed) | Alternative | Reason |
-|---|---|---|---|
-| Vector store | pgvector in PostgreSQL | Dedicated vector DB (Pinecone, Qdrant) | One database, transactional consistency, lower cost and simpler ops |
-| Job processing | SQS | Redis queue, synchronous calls | Managed retries and DLQ; Redis queue is acceptable for the free tier but loses durability guarantees |
-| Backend shape | Modular monolith, two profiles | Microservices | Small team and early stage; profiles allow splitting api and worker later |
-| Upload path | Direct-to-S3 presigned URL | Upload through API | Keeps large files off the API server; requires post-upload verification |
-| RAG framework | Spring AI | LangChain4j | Native Spring integration; LangChain4j stays an option if features are missing |
-| Scoring location | Server only | Client-side | Prevents answer leakage and score tampering |
-
----
-
-## 27. Risks
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| LLM produces wrong or ambiguous questions | Poor learning quality | Schema validation, source chunk citation, evaluation set, user reporting (future) |
-| LLM / embedding cost spikes | Budget exhaustion | Rate limits, small models, token caps, budget alerts |
-| Free-plan account closure | Service outage, data loss | Decide upgrade/migration path before credits end; keep Terraform and backups |
-| Single EC2 failure (free tier) | Downtime | Accept for MVP; move to ECS + RDS for production |
-| Malicious uploads | Resource exhaustion, parser exploits | Size/type limits, parse timeouts, up-to-date Tika/PDFBox |
-| Answer leakage through API | Cheating | Separate DTOs, contract tests |
-| Changing embedding model | Full re-index required | Store model name per document (future), plan re-embedding job |
-
----
-
-## 28. Architectural Decision References
+## 20. Architectural Decisions
 
 | ADR | Decision | Status |
 |---|---|---|
-| [ADR-0001](ADR/0001-git-submodule-repository-structure.md) | Parent repository with Git submodules | Accepted |
-| [ADR-0002](ADR/0002-postgresql-pgvector-single-store.md) | PostgreSQL + pgvector as the single data and vector store | Proposed |
-| [ADR-0003](ADR/0003-sqs-async-processing.md) | AWS SQS for asynchronous ingest and MCQ generation | Proposed |
-
-ADRs still to write when the decisions are made:
-
-- Identity provider (Auth.js / Clerk / Cognito) — OQ-1.
-- LLM and embedding providers — OQ-2, OQ-3.
-- Free-tier single EC2 first, then ECS Fargate + RDS for production.
+| [ADR-0001](ADR/0001-git-submodule-repository-structure.md) | Parent repository with submodules | Accepted |
+| [ADR-0002](ADR/0002-postgresql-pgvector-single-store.md) | PostgreSQL + pgvector as the single store | Accepted |
+| [ADR-0003](ADR/0003-sqs-async-processing.md) | SQS for asynchronous work | Accepted |
+| [ADR-0004](ADR/0004-bedrock-claude-and-titan.md) | Claude and Titan on Bedrock, without Spring AI | Accepted |
+| [ADR-0005](ADR/0005-cognito-authentication.md) | Amazon Cognito | Accepted |
+| [ADR-0006](ADR/0006-jdbc-exact-vector-search.md) | JDBC and exact vector search | Accepted |
+| [ADR-0007](ADR/0007-deployment-topology.md) | Single server for `dev`, Fargate + RDS for `prod` | Accepted |
 
 ---
 
-## 29. Open Questions
+## 21. Open Questions
 
 | # | Question |
 |---|---|
-| OQ-1 | Which identity provider: Auth.js, Clerk, or AWS Cognito? |
-| OQ-2 | Which LLM provider and model for MCQ generation? |
-| OQ-3 | Which embedding model (fixes the vector dimension)? |
-| OQ-4 | Free-tier database: Postgres container on EC2, Neon, or Supabase? |
-| OQ-5 | Use Spring AI `PgVectorStore` or a custom `chunks` table queried through JDBC? |
 | OQ-6 | Upgrade or migrate before the AWS Free plan ends? |
-| OQ-7 | Maximum upload size and supported file types for MVP? |
-| OQ-8 | Can users delete documents, and should deletion remove quizzes and attempt history? |
+| OQ-8 | Should users be able to delete documents, and what happens to quizzes and history? (No delete endpoint yet.) |
+| OQ-9 | Is processing outside `ap-south-1` through global inference acceptable for users' documents? |
+| OQ-10 | Which domain name will the API and web app use? |
+
+Resolved: identity provider (ADR-0005), models (ADR-0004), database for `dev` (ADR-0007), vector access (ADR-0006), upload limits (20 MB; PDF, DOCX, TXT, Markdown).
 
 ---
 
-## 30. Implementation Roadmap
+## 22. Roadmap
 
-Build a working local MVP first, then move it to the cloud.
-
-- [ ] Run Postgres + pgvector and Redis locally with Docker Compose.
-- [ ] Build the document upload and ingest pipeline in Spring Boot.
-- [ ] Build the MCQ generation endpoint with JSON validation.
-- [ ] Build the answer submission and scoring endpoint.
-- [ ] Build the upload, quiz, and results pages in Next.js.
-- [ ] Provision AWS free-tier infrastructure (EC2, S3, SQS, IAM) with Terraform.
-- [ ] Set up the GitHub Actions CI/CD pipeline.
-- [ ] Enable AWS Budgets alerts and root-user MFA.
+- [x] Local environment, upload and ingest pipeline, generation, scoring, history
+- [x] Terraform for `dev` and `prod`, CI, deployment workflow
+- [ ] Apply `dev`, run the first deployment, verify real Bedrock and Cognito behaviour
+- [ ] Question quality evaluation set
+- [ ] Next.js frontend
+- [ ] Document deletion and privacy notice

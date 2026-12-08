@@ -2,10 +2,10 @@
 
 | Field | Value |
 |---|---|
-| Status | **Proposed** |
+| Status | **Accepted**; index choice amended by [ADR-0006](0006-jdbc-exact-vector-search.md) |
 | Date | 2026-12-09 |
 | Deciders | ChamathDilshanC |
-| Implementation | Not implemented |
+| Implementation | Implemented in `quizora-backend` |
 
 ## Context
 
@@ -13,7 +13,7 @@ Quizora AI stores relational data (documents, quizzes, questions, attempts) and 
 
 ## Decision
 
-Store both relational data and embeddings in one PostgreSQL database with the pgvector extension. `chunks.embedding` is a `vector(N)` column with an HNSW index (cosine distance). Searches are always filtered by `document_id`.
+Store both relational data and embeddings in one PostgreSQL database with the pgvector extension. `chunks.embedding` is a `vector(N)` column. Searches use cosine distance and are always filtered by `document_id`. (The HNSW index proposed here originally was not adopted; see ADR-0006.)
 
 ## Alternatives considered
 
