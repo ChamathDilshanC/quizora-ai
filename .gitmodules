@@ -1,0 +1,9 @@
+[submodule "frontend"]
+	path = frontend
+	url = https://github.com/ChamathDilshanC/quizora-frontend.git
+[submodule "backend"]
+	path = backend
+	url = https://github.com/ChamathDilshanC/quizora-backend.git
+[submodule "infra"]
+	path = infra
+	url = https://github.com/ChamathDilshanC/quizora-infra.git
