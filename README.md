@@ -4,13 +4,13 @@ Turn your study documents into quizzes. Quizora AI reads the PDFs, Word files, a
 
 | Field | Value |
 |---|---|
-| Status | **Backend and infrastructure implemented**; frontend not started; nothing deployed |
+| Status | **Backend, web app and infrastructure implemented**; verified locally; nothing deployed |
 | Maintainer | [@ChamathDilshanC](https://github.com/ChamathDilshanC) |
 | Repository model | Parent repository with Git submodules |
 
 ## Implemented capabilities
 
-Available through the REST API (no web interface yet):
+Available in the web app and through the REST API:
 
 - Upload documents and index them in a vector database.
 - Generate an MCQ quiz from a whole document or a chosen topic, with selectable question count and difficulty.
@@ -26,7 +26,7 @@ Details and acceptance criteria: [docs/PRD.md](docs/PRD.md).
 
 | Layer | Technology |
 |---|---|
-| Frontend (planned) | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui — hosted on Vercel |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, TailGrids components, goey-toast — Vercel hosting planned |
 | Backend | Java 21, Spring Boot 4.1, Spring Security, Flyway, Maven |
 | Data | PostgreSQL + pgvector, AWS S3, Redis |
 | Jobs | AWS SQS |
@@ -38,7 +38,7 @@ Details and acceptance criteria: [docs/PRD.md](docs/PRD.md).
 
 ```mermaid
 flowchart LR
-    browser(["Browser"]) --> fe["Next.js frontend<br/>(planned)"]
+    browser(["Browser"]) --> fe["Next.js frontend"]
     fe -->|"REST + JWT"| api["Spring Boot API<br/>(AWS)"]
     browser -->|"presigned upload"| s3[("S3")]
     api --> pg[("PostgreSQL + pgvector")]
@@ -76,7 +76,7 @@ quizora-ai/                 # this repository: docs and governance
 
 - Git 2.13 or later (submodule support)
 - Access to the four private repositories above
-- Per-module toolchains (Node.js LTS, JDK 21, Docker, Terraform) — listed in each submodule README
+- Per-module toolchains (Node.js 24+, JDK 21, Docker, Terraform) — listed in each submodule README
 
 ### Clone
 
@@ -100,11 +100,21 @@ python local/smoke_test.py                                # in a second terminal
 ./mvnw verify                                             # all checks
 ```
 
-Details: [backend README](https://github.com/ChamathDilshanC/quizora-backend#readme). Terraform checks and the first deployment: [infra README](https://github.com/ChamathDilshanC/quizora-infra#readme).
+Then start the web app against it (Node.js 24+, port 3000):
+
+```bash
+cd frontend
+npm ci
+cp .env.example .env.local   # points at the local backend and mock sign-in
+npm run dev                  # http://localhost:3000
+npm run check                # lint, type check, format check, unit tests
+```
+
+Details: [backend README](https://github.com/ChamathDilshanC/quizora-backend#readme), [frontend README](https://github.com/ChamathDilshanC/quizora-frontend#readme). Terraform checks and the first deployment: [infra README](https://github.com/ChamathDilshanC/quizora-infra#readme).
 
 ### Environment configuration
 
-Backend variables are listed in its `.env.example`; Terraform inputs in `terraform.tfvars.example`. Never commit real credentials.
+Backend and frontend variables are listed in each module's `.env.example`; Terraform inputs in `terraform.tfvars.example`. Never commit real credentials.
 
 ### Deployment
 

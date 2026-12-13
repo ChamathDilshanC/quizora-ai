@@ -12,7 +12,7 @@ The canonical rules are in [AGENTS.md](AGENTS.md) (Claude Code loads them throug
 
 - Git 2.13+ and access to the four private repositories.
 - GitHub CLI (`gh`) recommended for pull requests.
-- Module toolchains, once scaffolded: Node.js LTS (frontend), JDK 21 and Docker (backend), Terraform (infra). See each submodule README.
+- Module toolchains: Node.js 24+ and npm (frontend), JDK 21 and Docker (backend), Terraform (infra). See each submodule README.
 
 ## 2. Local setup
 

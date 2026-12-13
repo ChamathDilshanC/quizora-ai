@@ -5,9 +5,9 @@
 | Document | `docs/ARCHITECTURE.md` |
 | Author | ChamathDilshanC |
 | Created | 2026-12-09 |
-| Last Modified | 2026-12-09 |
+| Last Modified | 2026-12-13 |
 | Governance | Project Engineering Governance V3.2 ([AGENTS.md](../AGENTS.md)) |
-| Lifecycle stage | Backend, database and infrastructure code implemented; frontend not started; nothing deployed |
+| Lifecycle stage | Backend, database, infrastructure and frontend code implemented; nothing deployed |
 
 ---
 
@@ -32,9 +32,9 @@ Evidence baseline (2026-12-09):
 | Backend API and worker, database schema | Implemented. Verified locally and in CI with real PostgreSQL + pgvector and Redis, and with emulators for SQS, S3 and sign-in |
 | Calls to Amazon Bedrock (Claude, Titan) | Implemented. **Not verified** against the real service; tests use a local stand-in |
 | Terraform (`dev`, `prod`, `bootstrap`) | Implemented. Verified with `validate`, a read-only `plan`, TFLint and Checkov. **Never applied** |
-| CI | Implemented in `quizora-backend` and `quizora-infra` |
+| CI | Implemented in `quizora-backend`, `quizora-infra` and `quizora-frontend` |
 | Deployment workflow | Implemented, never run |
-| Frontend | Proposed — repository holds documentation only |
+| Frontend (Next.js) | Implemented. Verified locally end to end against the backend's Docker Compose stack (mock sign-in, S3Mock, stub model). **Not verified** with a real Cognito pool; not deployed |
 
 ---
 
@@ -46,7 +46,7 @@ One kind of end user: a learner who uploads documents and takes quizzes. The bro
 flowchart LR
     learner(["Learner<br/>(web browser)"])
     idp["Amazon Cognito<br/>sign-in, tokens"]
-    fe["Quizora Frontend<br/>Next.js on Vercel (Proposed)"]
+    fe["Quizora Frontend<br/>Next.js (Vercel hosting Proposed)"]
     be["Quizora Backend<br/>Spring Boot on AWS"]
     ai["Amazon Bedrock<br/>Claude Haiku 5.5 + Titan Embeddings V2"]
 
@@ -61,11 +61,11 @@ flowchart LR
 
 | ID | Capability | Requirements | Status |
 |---|---|---|---|
-| CAP-1 | Upload documents and index them | FR-002–FR-006 | Implemented (API) |
-| CAP-2 | Generate a quiz from a document or a topic | FR-007–FR-010 | Implemented (API) |
-| CAP-3 | Submit answers, receive a server-calculated score | FR-011–FR-012 | Implemented (API) |
-| CAP-4 | Explanation and source passage per question | FR-013 | Implemented (API) |
-| CAP-5 | Attempt history | FR-014 | Implemented (API) |
+| CAP-1 | Upload documents and index them | FR-002–FR-006 | Implemented (API and UI) |
+| CAP-2 | Generate a quiz from a document or a topic | FR-007–FR-010 | Implemented (API and UI) |
+| CAP-3 | Submit answers, receive a server-calculated score | FR-011–FR-012 | Implemented (API and UI) |
+| CAP-4 | Explanation and source passage per question | FR-013 | Implemented (API and UI) |
+| CAP-5 | Attempt history | FR-014 | Implemented (API and UI) |
 
 ---
 
@@ -77,7 +77,7 @@ flowchart LR
 | PostgreSQL schema | Amazon Bedrock |
 | S3 bucket, SQS queues, Redis keys | AWS platform, Redis provider |
 | Terraform and GitHub Actions workflows | GitHub |
-| Next.js frontend (Proposed) | Vercel |
+| Next.js frontend | Vercel (Proposed host) |
 
 **Trust boundary rules:**
 
@@ -136,7 +136,7 @@ Parsing, embedding and generation run off the request path, so no HTTP request w
 | Cache / limits | Redis | Implemented |
 | Infrastructure as code | Terraform, AWS provider 6 ([ADR-0007](ADR/0007-deployment-topology.md)) | Implemented, not applied |
 | CI/CD | GitHub Actions, ECR | Implemented; deployment not run |
-| Frontend | Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui on Vercel | Proposed |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, TailGrids, goey-toast, oidc-client-ts, TanStack Query ([ADR-0008](ADR/0008-frontend-stack.md)) | Implemented; Vercel hosting Proposed |
 
 ---
 
@@ -146,7 +146,11 @@ Parent repository with Git submodules ([ADR-0001](ADR/0001-git-submodule-reposit
 
 ```text
 quizora-ai/                   # documentation and governance
-├── frontend/                 # submodule: Next.js (Proposed)
+├── frontend/                 # submodule: Next.js
+│   └── src/
+│       ├── app/              # routes: (app) signed-in shell, (focus) quiz player, auth/callback
+│       ├── components/       # tailgrids/ (generated) + feature components
+│       └── lib/              # api/ client, auth/ (OIDC), queries, upload, quiz draft
 ├── backend/                  # submodule: Spring Boot
 │   └── src/main/java/io/github/chamathdilshanc/quizora/
 │       ├── auth/             # security configuration, token validation
@@ -379,6 +383,14 @@ Base path `/api/v1`. All endpoints need `Authorization: Bearer <access token>`. 
 - Upload URLs are issued only under `users/{userId}/`; other keys are rejected.
 - Local development uses a mock OAuth server; the application has no authentication bypass.
 
+**Frontend sign-in (Implemented, [ADR-0008](ADR/0008-frontend-stack.md)):**
+
+- `oidc-client-ts` runs the code flow with PKCE. The callback route is `/auth/callback`, so `<origin>/auth/callback` must be in the app client's callback URLs (infra `auth_callback_urls`).
+- Sign-out sends `logout_uri=<origin>` (no trailing slash), which must exactly match an entry in `auth_logout_urls`. Cognito's discovery document has no end-session endpoint, so the frontend reads it from `NEXT_PUBLIC_AUTH_LOGOUT_ENDPOINT` (`https://<hosted-domain>/logout`).
+- Tokens are kept in `sessionStorage` (per tab, never cookies) and sent as `Authorization: Bearer`. A `401` triggers one refresh with the refresh token and one retry; if that fails, the user is sent to sign in again.
+- The frontend sends `Idempotency-Key` on attempt submission and keeps the key with the in-progress answers, so a retried submission returns the first result.
+- The backend's CORS allows the frontend origin, the `Authorization`, `Content-Type` and `Idempotency-Key` headers, and exposes `X-Trace-Id` and `Retry-After`; the UI shows the trace ID as an error reference and the reset time for `429`.
+
 ---
 
 ## 12. Jobs, Retries and Idempotency
@@ -442,7 +454,8 @@ All configuration comes from environment variables, validated at startup; the li
 | Smoke | `local/smoke_test.py` against a running stack | Implemented |
 | AI evaluation | Question quality on a fixed document set | Proposed — **no quality evidence exists yet** |
 | Load | Latency and capacity | Proposed |
-| Frontend | Components and end-to-end | Proposed |
+| Frontend unit and component | API client (refresh, Problem Details), formatting, upload checks, quiz draft, quiz form validation, status and answer components (Vitest, 35 tests) | Implemented |
+| Frontend end-to-end | Browser flow sign-in → upload → generate → answer → results → history → sign-out | Verified manually on 2026-12-13 against the local stack; automated Playwright suite Proposed |
 
 ---
 
@@ -547,6 +560,7 @@ Cost:
 | [ADR-0005](ADR/0005-cognito-authentication.md) | Amazon Cognito | Accepted |
 | [ADR-0006](ADR/0006-jdbc-exact-vector-search.md) | JDBC and exact vector search | Accepted |
 | [ADR-0007](ADR/0007-deployment-topology.md) | Single server for `dev`, Fargate + RDS for `prod` | Accepted |
+| [ADR-0008](ADR/0008-frontend-stack.md) | Frontend stack: TailGrids, goey-toast, oidc-client-ts, TanStack Query | Accepted |
 
 ---
 
@@ -569,5 +583,6 @@ Resolved: identity provider (ADR-0005), models (ADR-0004), database for `dev` (A
 - [x] Terraform for `dev` and `prod`, CI, deployment workflow
 - [ ] Apply `dev`, run the first deployment, verify real Bedrock and Cognito behaviour
 - [ ] Question quality evaluation set
-- [ ] Next.js frontend
+- [x] Next.js frontend (local)
+- [ ] Deploy the frontend (Vercel) and verify sign-in with the real Cognito pool
 - [ ] Document deletion and privacy notice

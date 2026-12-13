@@ -4,9 +4,9 @@
 |---|---|
 | Author | ChamathDilshanC |
 | Created | 2026-12-09 |
-| Last Modified | 2026-12-09 |
+| Last Modified | 2026-12-13 |
 
-This folder holds project-wide documentation for Quizora AI. The backend, database and infrastructure code are implemented; the frontend is not started and nothing is deployed. Labels show what is implemented, verified or only proposed.
+This folder holds project-wide documentation for Quizora AI. The backend, database, infrastructure and frontend code are implemented and verified locally; nothing is deployed. Labels show what is implemented, verified or only proposed.
 
 ## Status legend
 
@@ -62,6 +62,7 @@ This folder holds project-wide documentation for Quizora AI. The backend, databa
 | [ADR-0005](ADR/0005-cognito-authentication.md) | Amazon Cognito for authentication | Accepted |
 | [ADR-0006](ADR/0006-jdbc-exact-vector-search.md) | JDBC persistence and exact vector search | Accepted |
 | [ADR-0007](ADR/0007-deployment-topology.md) | Single server for dev, Fargate and RDS for prod | Accepted |
+| [ADR-0008](ADR/0008-frontend-stack.md) | Frontend stack: TailGrids, goey-toast, oidc-client-ts, TanStack Query | Accepted |
 
 ## Module documentation (submodules)
 

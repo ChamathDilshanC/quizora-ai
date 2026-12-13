@@ -5,8 +5,8 @@
 | Document | `docs/PRD.md` |
 | Author | ChamathDilshanC |
 | Created | 2026-12-09 |
-| Last Modified | 2026-12-09 |
-| Status | MVP requirements implemented in the API; no user interface; nothing deployed |
+| Last Modified | 2026-12-13 |
+| Status | MVP requirements implemented in the API and the web app; verified locally; nothing deployed |
 
 Status labels (Implemented, Verified, Proposed, Assumption, Open Question) follow the legend in [docs/README.md](README.md).
 
@@ -59,14 +59,14 @@ Primary users are unconfirmed by research; personas are working assumptions.
 
 | Capability | Status |
 |---|---|
-| Document upload and indexing | Implemented (API) |
-| Quiz generation (whole document or topic) | Implemented (API); real-model quality not evaluated |
-| Taking a quiz and server-side scoring | Implemented (API) |
-| Explanations with source passages | Implemented (API) |
-| Attempt history | Implemented (API) |
-| Authentication | Implemented for Amazon Cognito; not verified against a real user pool |
+| Document upload and indexing | Implemented (API and UI) |
+| Quiz generation (whole document or topic) | Implemented (API and UI); real-model quality not evaluated |
+| Taking a quiz and server-side scoring | Implemented (API and UI) |
+| Explanations with source passages | Implemented (API and UI) |
+| Attempt history | Implemented (API and UI) |
+| Authentication | Implemented for Amazon Cognito (API and web sign-in); verified with the local mock sign-in, not against a real user pool |
 
-There is no user interface yet, and nothing is deployed.
+The web app (`quizora-frontend`) covers every MVP flow and was checked end to end in a browser against the local stack on 2026-12-13. Nothing is deployed.
 
 ## 7. MVP scope
 
@@ -78,23 +78,23 @@ Priority uses MoSCoW: **Must**, **Should**, **Could**, **Won't (this phase)**.
 
 | ID | Requirement | Priority | Status |
 |---|---|---|---|
-| FR-001 | Users can sign in through the chosen identity provider; all features require sign-in. | Must | API requires Cognito access tokens; sign-in UI pending |
-| FR-002 | Users can upload a PDF, DOCX, TXT, or Markdown file up to the configured size limit. | Must | Implemented (API); UI pending |
-| FR-003 | The system rejects files with unsupported types or over the size limit with a clear message. | Must | Implemented (API); UI pending |
-| FR-004 | The system extracts text, splits it into chunks, embeds them, and stores them for search. | Must | Implemented (API); UI pending |
-| FR-005 | Users see each document's processing status (`UPLOADED`, `PROCESSING`, `READY`, `FAILED`) and progress. | Must | Implemented (API); UI pending |
-| FR-006 | Users can list their documents. | Must | Implemented (API); UI pending |
-| FR-007 | Users can request a quiz for a `READY` document, choosing question count and difficulty (easy, medium, hard). | Must | Implemented (API); UI pending |
-| FR-008 | Users can optionally give a topic; questions then come from the most relevant passages. | Must | Implemented (API); UI pending |
-| FR-009 | Each generated question has exactly four options, one correct answer, an explanation, and a source passage reference. | Must | Implemented (API); UI pending |
-| FR-010 | Generated questions that fail validation are discarded and never shown. | Must | Implemented (API); UI pending |
-| FR-011 | While taking a quiz, the client receives only question text and options. | Must | Implemented (API); UI pending |
-| FR-012 | Users submit answers and receive a score calculated on the server. | Must | Implemented (API); UI pending |
-| FR-013 | After submission, users see correct answers, explanations, and source passages. | Must | Implemented (API); UI pending |
-| FR-014 | Users can view a history of their attempts with scores and dates, and open any past attempt. | Must | Implemented (API); UI pending |
-| FR-015 | Each user has a daily limit on quiz generations. | Must | Implemented (API); UI pending |
-| FR-016 | Users can retake an existing quiz; each retake is a new attempt. | Should | Implemented (API); UI pending |
-| FR-017 | Users can retry processing or generation after a `FAILED` status. | Should | Implemented (API); UI pending |
+| FR-001 | Users can sign in through the chosen identity provider; all features require sign-in. | Must | Implemented (API and UI); verified with the local mock sign-in only |
+| FR-002 | Users can upload a PDF, DOCX, TXT, or Markdown file up to the configured size limit. | Must | Implemented (API and UI) |
+| FR-003 | The system rejects files with unsupported types or over the size limit with a clear message. | Must | Implemented (API and UI) |
+| FR-004 | The system extracts text, splits it into chunks, embeds them, and stores them for search. | Must | Implemented (API and UI) |
+| FR-005 | Users see each document's processing status (`UPLOADED`, `PROCESSING`, `READY`, `FAILED`) and progress. | Must | Implemented (API and UI) |
+| FR-006 | Users can list their documents. | Must | Implemented (API and UI) |
+| FR-007 | Users can request a quiz for a `READY` document, choosing question count and difficulty (easy, medium, hard). | Must | Implemented (API and UI) |
+| FR-008 | Users can optionally give a topic; questions then come from the most relevant passages. | Must | Implemented (API and UI) |
+| FR-009 | Each generated question has exactly four options, one correct answer, an explanation, and a source passage reference. | Must | Implemented (API and UI) |
+| FR-010 | Generated questions that fail validation are discarded and never shown. | Must | Implemented (API) |
+| FR-011 | While taking a quiz, the client receives only question text and options. | Must | Implemented (API and UI) |
+| FR-012 | Users submit answers and receive a score calculated on the server. | Must | Implemented (API and UI) |
+| FR-013 | After submission, users see correct answers, explanations, and source passages. | Must | Implemented (API and UI) |
+| FR-014 | Users can view a history of their attempts with scores and dates, and open any past attempt. | Must | Implemented (API and UI) |
+| FR-015 | Each user has a daily limit on quiz generations. | Must | Implemented (API and UI) |
+| FR-016 | Users can retake an existing quiz; each retake is a new attempt. | Should | Implemented (API and UI) |
+| FR-017 | Users can retry processing or generation after a `FAILED` status. | Should | Implemented (API and UI) |
 | FR-018 | Users can delete a document and its derived data. | Could | Open Question (OQ-8 in architecture) |
 | FR-019 | Users can report a poor-quality question. | Could | Proposed |
 | FR-020 | Users can share quizzes with other users. | Won't (this phase) | — |
@@ -249,7 +249,7 @@ Decided: Amazon Cognito ([ADR-0005](ADR/0005-cognito-authentication.md)); Claude
 | Phase | Scope | Status |
 |---|---|---|
 | 0 — Foundations | Repositories, governance, documentation, architecture | Done |
-| 1 — Local MVP | Docker Compose; upload and ingest; MCQ generation with validation; scoring; upload, quiz, results pages | Backend done; pages pending |
+| 1 — Local MVP | Docker Compose; upload and ingest; MCQ generation with validation; scoring; upload, quiz, results pages | Done (backend and web app, verified locally) |
 | 2 — Cloud MVP | Terraform `dev` environment; GitHub Actions CI/CD; AWS Budgets and MFA | Code done; not applied or deployed |
-| 3 — Hardening | History polish, retries (FR-016/017), question reporting, evaluation set, observability | Proposed |
+| 3 — Hardening | History polish, retries (FR-016/017), question reporting, evaluation set, observability | Retakes and retries done (FR-016/017); the rest Proposed |
 | 4 — Production | ECS Fargate + RDS, separate worker service, production monitoring | Terraform written; not applied |
