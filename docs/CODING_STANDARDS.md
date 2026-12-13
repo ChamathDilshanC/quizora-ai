@@ -5,8 +5,8 @@
 | Document | `docs/CODING_STANDARDS.md` |
 | Author | ChamathDilshanC |
 | Created | 2026-12-09 |
-| Last Modified | 2026-12-09 |
-| Status | Enforced in the backend (compiler warnings, palantir-java-format) and infra (`terraform fmt`, TFLint); frontend rules not yet in force |
+| Last Modified | 2026-12-13 |
+| Status | Enforced in the backend (compiler warnings, palantir-java-format) and infra (`terraform fmt`, TFLint); frontend (`tsc` strict, ESLint, Prettier) checked locally with `npm run check` |
 
 Canonical policy: [AGENTS.md](../AGENTS.md). This document gives the language-specific details. Formatter and linter configurations, once added, override style preferences written here.
 
@@ -109,7 +109,7 @@ React components and hooks: describe purpose, visible behaviour, props, state (c
 
 ## 5. Formatting
 
-- Frontend: Prettier + ESLint (Next.js config), TypeScript `strict: true`.
+- Frontend: Prettier (`printWidth` 120, double quotes) + ESLint (`eslint-config-next` core-web-vitals and TypeScript), TypeScript `strict: true`. Generated TailGrids components are excluded from Prettier and are not hand-edited.
 - Backend: a single formatter (Spotless with Google Java Format or Palantir — Open Question) enforced in CI.
 - Infra: `terraform fmt`.
 - Line endings LF (enforced by `.gitattributes`). No repository-wide reformatting inside unrelated PRs.
@@ -146,7 +146,7 @@ SOLID, DRY, KISS, YAGNI. Small focused functions, early returns, no deep nesting
 
 ## 11. Security in code
 
-- Validate all input at the boundary (Bean Validation, Zod or equivalent on the frontend).
+- Validate all input at the boundary (Bean Validation on the backend; small typed validators in `src/lib` on the frontend, such as the upload and quiz-form checks).
 - Parameterized queries only.
 - Check ownership in services for every user-data access.
 - No secrets in code, tests, or fixtures.

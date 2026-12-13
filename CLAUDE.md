@@ -26,4 +26,4 @@ git submodule update --init --recursive
 git submodule status
 ```
 
-Backend and infrastructure commands are listed in `backend/CLAUDE.md` and `infra/CLAUDE.md`. The frontend has none yet.
+Module commands are listed in `frontend/CLAUDE.md`, `backend/CLAUDE.md` and `infra/CLAUDE.md`.

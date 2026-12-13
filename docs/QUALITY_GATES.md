@@ -5,8 +5,8 @@
 | Document | `docs/QUALITY_GATES.md` |
 | Author | ChamathDilshanC |
 | Created | 2026-12-09 |
-| Last Modified | 2026-12-09 |
-| Status | Backend and infrastructure gates **implemented** in CI; frontend gates **Proposed** |
+| Last Modified | 2026-12-13 |
+| Status | Backend, infrastructure and frontend gates **implemented** in CI; frontend E2E, accessibility and performance gates **Proposed** |
 
 This document lists the checks that must pass before a pull request is merged. It distinguishes what exists today from what is planned. Never report a planned check as passed.
 
@@ -17,7 +17,7 @@ This document lists the checks that must pass before a pull request is merged. I
 | Repository | CI | Blocking checks |
 |---|---|---|
 | `quizora-ai` | None | Manual checks below |
-| `quizora-frontend` | None | None (no code) |
+| `quizora-frontend` | `.github/workflows/ci.yml` | `npm ci`, ESLint, type check (`next typegen && tsc --noEmit`), Prettier check, Vitest unit and component tests, `next build`, gitleaks |
 | `quizora-backend` | `.github/workflows/ci.yml` | `mvnw verify` (compiler warnings as errors, format check, unit and Testcontainers integration tests), image build, Trivy (HIGH/CRITICAL with a fix), gitleaks |
 | `quizora-infra` | `.github/workflows/ci.yml` | `terraform fmt -check`, `validate`, TFLint, Checkov, ShellCheck, gitleaks |
 
@@ -36,18 +36,16 @@ The answer-secrecy contract test is part of the backend integration tests and mu
 | No secrets in diff | Manual review of the staged diff | All repositories |
 | Author identity | `git log -1 --format='%an <%ae>'` | All commits |
 | End-to-end smoke test | `python local/smoke_test.py` | Backend behaviour changes |
+| Browser walkthrough | Local stack + `npm run dev`: sign in, upload, generate, answer, results, history, sign out | Frontend behaviour changes |
 
 ## 3. Proposed gates
 
 ### Frontend (`quizora-frontend`)
 
+Format, lint, type check, unit and component tests, build and secret scan are implemented (see §1). Still proposed:
+
 | Gate | Tool | Blocking |
 |---|---|---|
-| Format | Prettier (`--check`) | Yes |
-| Lint | ESLint | Yes |
-| Type check | `tsc --noEmit` | Yes |
-| Unit / component tests | Vitest + Testing Library | Yes |
-| Build | `next build` | Yes |
 | E2E (upload → quiz → results) | Playwright | Yes, once stable |
 | Accessibility | axe-core in Playwright | Yes for new pages |
 | Performance | Lighthouse CI | Advisory |

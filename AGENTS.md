@@ -7,7 +7,7 @@
 | Status | Canonical, permanent policy for all coding agents and contributors |
 | Maintainer | ChamathDilshanC |
 | Created | 2026-12-09 |
-| Last Modified | 2026-12-09 |
+| Last Modified | 2026-12-13 |
 
 This file is the canonical engineering instruction manual for the Quizora AI project. Every coding agent and contributor must read it before starting any task. [CLAUDE.md](CLAUDE.md) imports this file for Claude Code. Each submodule has its own `AGENTS.md` with module-specific rules that add to, and never weaken, this policy.
 
@@ -20,7 +20,7 @@ These instructions do not override higher-priority tool safety rules, the curren
 **Quizora AI** turns user-uploaded documents (PDF, DOCX, notes) into multiple-choice quizzes using Retrieval-Augmented Generation (RAG), scores answers on the server, and explains every answer with a citation to the source passage.
 
 - Project type: full-stack web application with AI/RAG pipeline and infrastructure as code.
-- Lifecycle stage: **early implementation** — backend and infrastructure code exist; no frontend code; nothing deployed.
+- Lifecycle stage: **early implementation** — backend, infrastructure and frontend code exist and are verified locally; nothing deployed.
 - Documentation language: English.
 
 ## 2. Repository structure and ownership
@@ -97,7 +97,7 @@ governance_version: "3.2"
 project:
   name: Quizora AI
   type: full-stack web application (Next.js frontend, Spring Boot backend, RAG/LLM pipeline, Terraform IaC)
-  lifecycle_stage: early implementation (backend and infrastructure; no frontend; not deployed)
+  lifecycle_stage: early implementation (backend, infrastructure and frontend; not deployed)
   primary_users: learners who study from their own documents
   documentation_language: English
 
